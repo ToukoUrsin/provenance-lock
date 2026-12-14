@@ -57,7 +57,7 @@ export async function redeployFleet(/** @type {any} */ net, /** @type {any} */ a
   const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
   const fleet = await deploy(net, admin, st.wasm.fleet, [
     addressScVal(st.admin), addressScVal(st.guardian), addressScVal(st.verifier), policyScVal(policy), hashScVal(st.wasm['v1.0.0']),
-    bundleScVal(await bundleFor(st.demo_repo, st.wasm['v1.0.0'])), u32ScVal(st.delay_ledgers),
+    bundleScVal(await bundleFor(st.demo_repo, st.wasm['v1.0.0'])), u32ScVal(st.delay_ledgers), u32ScVal(st.upgrade_delay ?? 0),
   ]);
   const members = [];
   const stamp = Date.now();
@@ -89,6 +89,7 @@ const newer = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] - b
 export const WHY = {
   SubjectMismatch: 'No GitHub Actions attestation names this wasm. It was not built by the release workflow.',
   WrongRepo: 'The attestation is genuine, but the build ran in another repository.',
+  WrongArtifact: 'The attestation is genuine, but for another contract of the same repository.',
   NotFromFulcio: 'The certificate copies GitHub\'s fields, but Sigstore\'s Certificate Transparency log never saw Fulcio issue it.',
   Downgrade: 'The attestation is genuine, but it is for an older release than the one installed.',
   WrongWorkflow: 'The build ran another workflow than the one the policy pins.',
@@ -131,17 +132,57 @@ async function attempt(/** @type {any} */ net, /** @type {any} */ admin, /** @ty
 export function demo(net, admin, guardian, st, data) {
   const repo = st.demo_repo;
   const current = async () => versionOf(await read(net, st.fleet, 'version'));
+  const nextRelease = async () => {
+    const cur = (await current()).split('.').map(Number);
+    const next = (await releases(repo)).find((r) => newer(r.v, cur) > 0);
+    if (!next) return null;
+    const asset = await releaseAsset(repo, next.tag);
+    return { tag: next.tag, asset, packed: await bundleFor(repo, asset.sha256) };
+  };
+  const waitForLedger = async (/** @type {number} */ seq) => {
+    for (let i = 0; i < 60; i++) {
+      const l = await net.server.getLatestLedger();
+      if (l.sequence >= seq) return;
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+  };
+  /** A staged upgrade left behind (a crash between stage and execute) is vetoed first. */
+  const clearStaged = async () => {
+    if (await read(net, st.fleet, 'staged').catch(() => null)) await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
+  };
   return {
     current,
     async installNext() {
-      const cur = (await current()).split('.').map(Number);
-      const next = (await releases(repo)).find((r) => newer(r.v, cur) > 0);
-      if (!next) return { done: true, message: `All releases up to v${cur.join('.')} are installed.` };
-      const asset = await releaseAsset(repo, next.tag);
-      const packed = await bundleFor(repo, asset.sha256);
+      await clearStaged();
+      const next = await nextRelease();
+      if (!next) return { done: true, message: `All releases up to v${await current()} are installed.` };
+      const { asset, packed } = next;
       await ensureWasm(net, admin, asset.bytes);
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
-      return { ok: r.ok, tx: r.hash, explorer: r.explorer, tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value };
+      if (!r.ok) return { ok: false, tx: r.hash, explorer: r.explorer, tag: next.tag };
+      let exec = null;
+      const delay = st.upgrade_delay ?? 0;
+      if (delay > 0) {
+        // Staged: wait out the (short, demo) delay in which a guardian could veto, then run it.
+        const s = await read(net, st.fleet, 'staged');
+        await waitForLedger(s.ready_at);
+        exec = await submit(net, admin, call(st.fleet, 'execute_upgrade'));
+      }
+      return {
+        ok: exec ? exec.ok : r.ok, tx: exec ? exec.hash : r.hash, explorer: exec ? exec.explorer : r.explorer, staged_tx: exec ? r.hash : null, delay_ledgers: delay,
+        tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value,
+      };
+    },
+    /** A developer's laptop is compromised and pushes a release tag: a genuine attestation, staged, then vetoed. */
+    async attackInsider() {
+      await clearStaged();
+      const next = await nextRelease();
+      if (!next) return { kind: 'insider', skipped: true, message: 'Every demo release is installed; a fresh fleet is being deployed.' };
+      if (!(st.upgrade_delay > 0)) return { kind: 'insider', skipped: true, message: 'This fleet has no upgrade delay.' };
+      await ensureWasm(net, admin, next.asset.bytes);
+      const r = await submit(net, admin, upgradeOp(st.fleet, next.asset.sha256, next.packed));
+      const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
+      return { kind: 'insider', tag: next.tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, vetoed: { tx: v.hash, explorer: v.explorer, ok: v.ok }, delay_ledgers: st.upgrade_delay };
     },
     /** The admin key installs a laptop build, with the real attestation of the installed release. */
     async attackBackdoor() {
@@ -164,21 +205,27 @@ export function demo(net, admin, guardian, st, data) {
       if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.`), { status: 404 });
       const a = rel.assets.find((/** @type {any} */ x) => (assetName ? x.name === assetName : x.name.endsWith('.wasm')));
       if (!a) throw Object.assign(new Error('That release has no .wasm asset.'), { status: 404 });
-      const sha = (a.digest ?? '').replace(/^sha256:/, '');
-      if (!sha) throw Object.assign(new Error('GitHub reports no digest for that asset.'), { status: 404 });
+      let sha = (a.digest ?? '').replace(/^sha256:/, '');
+      if (!sha) {
+        // Older releases have no digest field: hash the file ourselves.
+        if (a.size > 2_000_000) throw Object.assign(new Error('That .wasm file is larger than 2 MB.'), { status: 400 });
+        const buf = Buffer.from(await (await fetch(a.browser_download_url)).arrayBuffer());
+        sha = (await import('node:crypto')).createHash('sha256').update(buf).digest('hex');
+      }
       let packed;
       try {
         packed = await bundleFor(r, sha);
       } catch {
         return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: 'NoAttestation', why: 'GitHub holds no build attestation for this file.' };
       }
-      const policy = { ...st.policy, repoId: await repoId(r), refPrefix: '', workflowPrefix: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
+      const policy = { ...st.policy, repoId: await repoId(r), refPrefix: '', workflowPrefix: '', subjectName: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
       const sim = /** @type {any} */ (await simulate(net, admin, call(st.verifier, 'verify', policyScVal(policy), hashScVal(sha), bundleScVal(packed))));
       const code = contractErrorCode(sim.error ?? '');
       const name = code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null;
       if ('error' in sim) return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: name ?? 'Error', why: name ? WHY[/** @type {keyof typeof WHY} */ (name)] ?? name : String(sim.error).slice(0, 160) };
       const { scValToNative } = await import('@stellar/stellar-sdk');
-      return { repo: r, tag, asset: a.name, wasm: sha, ok: true, claims: scValToNative(sim.result.retval), cpu: Number(sim.cost?.cpuInsns ?? 0), rekor_index: packed.log_index?.toString() ?? null };
+      const cpu = Number(sim.transactionData?.build?.().resources?.().instructions?.() ?? sim.cost?.cpuInsns ?? 0);
+      return { repo: r, tag, asset: a.name, wasm: sha, ok: true, claims: scValToNative(sim.result.retval), cpu, rekor_index: packed.log_index?.toString() ?? null };
     },
     /** A genuine attestation, from another project's repository. */
     async attackForeign() {

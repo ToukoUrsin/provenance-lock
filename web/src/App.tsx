@@ -7,6 +7,7 @@ type Attack = { kind: string; title: string; detail: (s: State | null) => string
 const ATTACKS: Attack[] = [
   { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
   { kind: 'forge', title: "Forge GitHub's certificate", detail: () => 'A look-alike certificate: your own key, every GitHub field copied.' },
+  { kind: 'insider', title: 'Push a release from a hacked laptop', detail: (s) => `A genuine build of the next tag. It waits ${s?.upgradeDelay ?? 2} ledgers in public; the guardian vetoes it.` },
   { kind: 'foreign', title: 'Borrow a real proof', detail: (s) => `A genuine GitHub attestation, from ${s?.foreign?.repo ?? 'another project'}.` },
   { kind: 'downgrade', title: 'Roll back to v1.0.0', detail: () => 'A genuine older release, the kind with a known bug.' },
   { kind: 'policy', title: 'Change the rules', detail: () => 'Point the lock at your own repository.' },
@@ -17,6 +18,7 @@ const NAMES: Record<string, string> = {
   WrongRepo: 'Proof is from the wrong repository',
   Downgrade: 'Older than the installed release',
   NotFromFulcio: 'Certificate not issued by Fulcio',
+  WrongArtifact: "Another contract's build",
 };
 
 
@@ -75,6 +77,14 @@ function Result({ s, r }: { s: State | null; r: any }) {
         <div className="links"><Tx s={s} hash={r.proposed?.tx} label="Proposed" /><Tx s={s} hash={r.cancelled?.tx} label="Cancelled" /></div>
       </div>
     );
+  if (r.kind === 'insider')
+    return (
+      <div className="result wait">
+        <b>Genuine release, stopped by the guardian</b>
+        <p>The tag {r.tag} really was built and attested, so the fleet accepted it, but only as a staged upgrade that waits {r.delay_ledgers} ledgers in public. The guardian vetoed it before it could run. (This demo uses a 10-second delay and holds the guardian key; in real use the delay is hours to a day and the guardian is another person or a multisig.)</p>
+        <div className="links"><Tx s={s} hash={r.staged?.tx} label="Staged" /><Tx s={s} hash={r.vetoed?.tx} label="Vetoed" /></div>
+      </div>
+    );
   if (r.skipped) return <div className="result"><b>Nothing to roll back to</b><p>{r.message}</p></div>;
   if (r.kind)
     return (
@@ -94,7 +104,8 @@ function Release({ s, r }: { s: State | null; r: any }) {
     { k: 'Tagged', v: `${r.tag} in ${s?.demoRepo}`, href: `https://github.com/${s?.demoRepo}/releases/tag/${r.tag}` },
     { k: 'Built by GitHub Actions', v: `commit ${short(c.commit ?? '', 4)} · ${c.runner ?? ''} runner`, href: `https://github.com/${s?.demoRepo}/commit/${c.commit}` },
     { k: 'In the public log', v: r.rekor_index ? `Rekor entry ${r.rekor_index}` : 'Rekor', href: r.rekor_index ? `https://search.sigstore.dev/?logIndex=${r.rekor_index}` : undefined },
-    { k: 'Checked on-chain', v: `one transaction, ${s?.members.length ?? 200} contracts`, href: s ? `${s.explorer}/tx/${r.tx}` : undefined },
+    ...(r.staged_tx ? [{ k: 'Checked and staged', v: `waited ${r.delay_ledgers} ledgers for a veto`, href: s ? `${s.explorer}/tx/${r.staged_tx}` : undefined }] : []),
+    { k: 'Installed', v: `one transaction, ${s?.members.length ?? 200} contracts`, href: s ? `${s.explorer}/tx/${r.tx}` : undefined },
   ];
   return (
     <ol className="chain">
@@ -139,7 +150,7 @@ function VerifyRelease() {
       {r && (
         <div className={`result ${r.ok ? 'good' : 'bad'}`}>
           {r.failed ? <><b>Could not verify</b><p>{r.error}</p></>
-            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p><div className="links"><span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
+            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p><div className="links">{r.cpu > 0 && <span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>}{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
             : <><b>Refused</b><p>{r.why}</p><span className="code">{r.asset} · {r.error}</span></>}
         </div>
       )}
@@ -226,7 +237,7 @@ export function App() {
         if (r.ok && s) setFlip({ from: s.version, to: r.tag.replace(/^v/, ''), at: performance.now() });
       } else {
         setResult(r);
-        if (r.kind && r.kind !== 'policy' && !r.skipped) {
+        if (r.kind && r.kind !== 'policy' && r.kind !== 'insider' && !r.skipped) {
           setStamp(Date.now());
           window.setTimeout(() => setStamp(0), 2400);
         }
@@ -282,7 +293,7 @@ export function App() {
 
       <section id="try" className="panel">
         <h2>You have the admin key. Try.</h2>
-        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key. The fleet must refuse all five.</p>
+        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key. None of them may change the code.</p>
         <div className="attacks">
           {ATTACKS.map((a) => (
             <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
@@ -296,7 +307,7 @@ export function App() {
 
       <section className="panel">
         <h2>The real way in</h2>
-        <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof and switches all {s?.members.length ?? 200} contracts in one transaction.</p>
+        <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof, waits {s?.upgradeDelay ?? 2} ledgers for a guardian veto, then switches all {s?.members.length ?? 200} contracts in one transaction.</p>
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
           {busy === 'release' ? 'Installing…' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
@@ -359,7 +370,7 @@ export function App() {
             {s.log.map((l) => (
               <li key={l.at + l.kind}>
                 <span>{new Date(l.at).toLocaleTimeString()}</span>
-                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : `Refused: ${NAMES[l.error ?? ''] ?? l.error ?? l.kind}`}</span>
+                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : l.kind === 'insider' ? 'Hacked-laptop release, vetoed' : `Refused: ${NAMES[l.error ?? ''] ?? l.error ?? l.kind}`}</span>
                 <Tx s={s} hash={l.tx} label="tx" />
               </li>
             ))}

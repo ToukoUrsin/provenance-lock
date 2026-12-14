@@ -47,12 +47,17 @@ pub enum LockError {
     WrongPredicate = 15,
     NotATag = 16,
     NotFromFulcio = 17,
+    WrongArtifact = 18,
     /// No policy change is waiting.
     NothingPending = 21,
     /// The policy change's waiting time has not passed yet.
     TooEarly = 22,
     /// Another policy change is already waiting.
     AlreadyPending = 23,
+    /// No upgrade is staged.
+    NothingStaged = 24,
+    /// An upgrade is already staged.
+    AlreadyStaged = 25,
 }
 
 /// What a contract owner pins (see lock_core::Policy). Empty bytes in `workflow_prefix` or
@@ -65,6 +70,8 @@ pub struct Policy {
     pub ref_prefix: Bytes,
     pub workflow_prefix: Bytes,
     pub runner_env: Bytes,
+    /// The artifact's file name in the attestation subject (`pool.wasm`), or empty for any.
+    pub subject_name: Bytes,
     pub rekor_key: BytesN<65>,
     /// Sigstore's Certificate Transparency log key (proves Fulcio issued the certificate).
     pub ct_log_key: BytesN<65>,

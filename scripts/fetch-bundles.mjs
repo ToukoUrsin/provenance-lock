@@ -11,6 +11,7 @@
  * Writes one JSON file per attestation plus fixtures/index.json (counts, skips with reasons).
  */
 import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { gh, attestations } from '../packages/cli/src/github.mjs';
 import { pack, packedToJson, subjects, rekorKeyFromPem } from '../packages/cli/src/pack.mjs';
 import { trustRoots } from '../packages/cli/src/trust.mjs';
@@ -21,6 +22,8 @@ const maxRepos = mi > 0 ? Number(process.argv[mi + 1]) : 400;
 const QUERIES = [
   '"stellar-expert/soroban-build-workflow" path:.github/workflows',
   '"stellar contract build" "actions/attest" path:.github/workflows',
+  '"soroban contract build" "attest-build-provenance" path:.github/workflows',
+  '"wasm32" "attest-build-provenance" soroban path:.github/workflows',
 ];
 
 async function searchRepos() {
@@ -44,7 +47,7 @@ async function main() {
   const t = await trustRoots();
   await writeFile(new URL('trust.json', OUT), JSON.stringify({ source: t.source, rekor_key_hex: t.rekorKey.toString('hex'), ct_log_key_hex: t.ctLogKey.toString('hex'), fulcio_key_hash_hex: t.fulcioKeyHash.toString('hex') }, null, 1));
   const repos = await searchRepos();
-  const stats = { fetched_at: new Date().toISOString(), repos_searched: repos.length, wasm_assets: 0, assets_with_digest: 0, attested_assets: 0, bundles: 0, packed: 0, skipped: /** @type {Record<string, number>} */ ({}), repos_with_bundles: 0 };
+  const stats = { fetched_at: new Date().toISOString(), repos_searched: repos.length, wasm_assets: 0, assets_with_digest: 0, assets_hashed_here: 0, attested_assets: 0, bundles: 0, packed: 0, skipped: /** @type {Record<string, number>} */ ({}), repos_with_bundles: 0 };
   const files = [];
   for (const repo of repos) {
     const meta = await gh(`/repos/${repo}`);
@@ -56,9 +59,15 @@ async function main() {
       for (const a of rel.assets ?? []) {
         if (!a.name.endsWith('.wasm')) continue;
         stats.wasm_assets++;
-        const digest = (a.digest ?? '').replace(/^sha256:/, '');
-        if (!digest) continue;
-        stats.assets_with_digest++;
+        let digest = (a.digest ?? '').replace(/^sha256:/, '');
+        if (digest) stats.assets_with_digest++;
+        else {
+          // Releases from before GitHub added asset digests: hash the file ourselves.
+          if (a.size > 2_000_000) continue;
+          const buf = Buffer.from(await (await fetch(a.browser_download_url)).arrayBuffer());
+          digest = createHash('sha256').update(buf).digest('hex');
+          stats.assets_hashed_here++;
+        }
         if (seen.has(digest)) continue;
         seen.add(digest);
         const bundles = await attestations(repo, digest);
@@ -68,6 +77,8 @@ async function main() {
           try {
             const p = pack(b);
             if (!subjects(p).some((s) => s.sha256 === digest)) throw new Error('subject does not name the asset');
+            const pt = JSON.parse(p.payload.toString('utf8')).predicateType;
+            if (pt !== 'https://slsa.dev/provenance/v1') throw new Error(`not build provenance (${pt})`);
             const name = `${repo.replace('/', '__')}__${digest.slice(0, 16)}__${i}.json`;
             files.push(writeFile(new URL(`bundles/${name}`, OUT), JSON.stringify({ repo, repo_id: String(meta.id), release: rel.tag_name, asset: a.name, asset_url: a.browser_download_url, wasm_sha256: digest, packed: packedToJson(p) })));
             stats.packed++;

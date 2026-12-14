@@ -1,41 +1,41 @@
 {
- "measured_at": "2026-12-14T18:43:42.823Z",
+ "measured_at": "2026-12-14T21:55:39.996Z",
  "bundles": {
-  "total": 374,
-  "verified": 374,
-  "repos": 55,
+  "total": 533,
+  "verified": 533,
+  "repos": 66,
   "skipped_no_rekor_proof": 13,
-  "repos_searched": 139,
-  "fetched_at": "2026-12-14T16:09:54.728Z"
+  "repos_searched": 152,
+  "fetched_at": "2026-12-14T21:38:36.401Z"
  },
  "rejects": {
-  "swapped_wasm": 374,
-  "wrong_repo": 374,
-  "tag_rule_correct": 374
+  "swapped_wasm": 533,
+  "wrong_repo": 533,
+  "tag_rule_correct": 533
  },
  "fuzz": {
-  "cases": 47119,
-  "rejected": 47119
+  "cases": 67140,
+  "rejected": 67140
  },
  "forged": {
-  "attacker_key": 374,
-  "rewritten_claims": 374,
-  "of": 374
+  "attacker_key": 533,
+  "rewritten_claims": 533,
+  "of": 533
  },
  "cost": {
-  "wasm_bytes": 22030,
-  "cpu_median": 48904851,
-  "cpu_p95": 50714192,
-  "cpu_max": 52242403,
-  "memory_bytes_max": 1312603,
+  "wasm_bytes": 22441,
+  "cpu_median": 48861840,
+  "cpu_p95": 50620607,
+  "cpu_max": 52247713,
+  "memory_bytes_max": 1314162,
   "tx_max_instructions": 400000000,
   "limit_share_median": 12.2,
   "limit_share_max": 13.1
  },
  "census": {
-  "attested_wasms": 203,
-  "attested_live": 71,
-  "repos_live": 24,
+  "attested_wasms": 313,
+  "attested_live": 94,
+  "repos_live": 31,
   "live": [
    {
     "wasm": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
@@ -146,6 +146,12 @@
     "asset": "stellar-router-v1_v0.0.0.wasm"
    },
    {
+    "wasm": "eef465aae42270559f8b6f6f8f80d8ae2566011ec28def520ece01890d6970a1",
+    "repo": "Creit-Tech/Stellar-Router-Contract",
+    "release": "main__contracts_router__stellar-router_pkg0.0.0_cli22.0.1",
+    "asset": "stellar-router_v0.0.0.wasm"
+   },
+   {
     "wasm": "69a12d89059be04ac195f5acf40982d7e9ee93fd08f4df33626789d00ffccbd2",
     "repo": "DiegoPoveda01/local402",
     "release": "v0.1.1_contracts_fx-pay_cli27.0.0",
@@ -186,6 +192,12 @@
     "repo": "FredericRezeau/xray-games",
     "release": "v1.0.2_contracts_snooker_chain-snooker_cli22.8.1",
     "asset": "chain-snooker_v1.0.2.wasm"
+   },
+   {
+    "wasm": "425656ba92de98d2ead36a287c740b00dadb9cf191427fe88576067528d0f520",
+    "repo": "FxDAO/FxDAO-SC",
+    "release": "main__contracts_locking_pool__locking-pool_pkg0.5.0_cli22.0.1",
+    "asset": "locking-pool_v0.5.0.wasm"
    },
    {
     "wasm": "ca6b85a13e53353912aeee2d4742830fc58076660dde64fdad4a6afbcca9674f",
@@ -234,6 +246,30 @@
     "repo": "RenegadeJpg/BRAINFROG_Art_Comp",
     "release": "v1.0.1_bf_competition_bf_competition_cli22.8.1",
     "asset": "bf_competition_v1.0.1.wasm"
+   },
+   {
+    "wasm": "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
+    "repo": "blend-capital/blend-contracts-v2",
+    "release": "v2.0.0_pool-factory_cli22.0.1",
+    "asset": "pool-factory_v2.0.0.wasm"
+   },
+   {
+    "wasm": "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
+    "repo": "blend-capital/blend-contracts-v2",
+    "release": "v2.0.0_pool_cli22.0.1",
+    "asset": "pool_v2.0.0.wasm"
+   },
+   {
+    "wasm": "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
+    "repo": "blend-capital/blend-contracts-v2",
+    "release": "v2.0.0_backstop_cli22.0.1",
+    "asset": "backstop_v2.0.0.wasm"
+   },
+   {
+    "wasm": "41df04894bf2d8291492326f7a6ab9c90a90cc9828e31990ce8aeeab42680bfd",
+    "repo": "blend-capital/oracle-aggregator",
+    "release": "v2.0.0_oracle-aggregator_cli22.0.1",
+    "asset": "oracle-aggregator_v2.0.0.wasm"
    },
    {
     "wasm": "c1230340470b197373b9bd41c5709bc2d30452a2a06d20c5973d51434c9424dd",
@@ -380,6 +416,18 @@
     "asset": "redstone-adapter_v2.0.0.wasm"
    },
    {
+    "wasm": "a321628fd5f5f85baa9de2fbab587014faf06a402ada6b08104c398aea2290a0",
+    "repo": "reflector-network/reflector-aqua-pool-proxy-contract",
+    "release": "v1.0.0_reflector-aqua-pool-proxy-contract_cli22.0.0",
+    "asset": "reflector-aqua-pool-proxy-contract_v1.0.0.wasm"
+   },
+   {
+    "wasm": "b9984bb4355dc0502e9bf2447a9b821b93649285d8d56a1a11fa51e9060d06d0",
+    "repo": "reflector-network/reflector-aqua-pool-proxy-contract",
+    "release": "v1.0.1_reflector-aqua-pool-proxy-contract_cli22.0.0",
+    "asset": "reflector-aqua-pool-proxy-contract_v1.0.1.wasm"
+   },
+   {
     "wasm": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439",
     "repo": "reflector-network/reflector-contract",
     "release": "v7.1.0_reflector-pulse-contract_cli28.1.0",
@@ -404,6 +452,18 @@
     "asset": "reflector-beam-contract_v7.1.0.wasm"
    },
    {
+    "wasm": "f60d33ec57eecee04b52d048c1c079983ff1b3834c8195fea811b025fb889361",
+    "repo": "reflector-network/reflector-dao-contract",
+    "release": "v1.1.0_reflector-dao-contract_cli22.0.1",
+    "asset": "reflector-dao-contract_v1.1.0.wasm"
+   },
+   {
+    "wasm": "a817bab4a0ffcf9d97ae315a4e1d09e2c300ba651f1b17724836283b1c9acc1f",
+    "repo": "reflector-network/reflector-subscription-contract",
+    "release": "v1.0.2_reflector-subscriptions_cli22.0.0",
+    "asset": "reflector-subscriptions_v1.0.2.wasm"
+   },
+   {
     "wasm": "7dea47b29b9ab94c1ea78fa647afc7b7aa065d952cbbf38e3f326dec29547763",
     "repo": "skyhitz/hitz-gravity",
     "release": "sovereign-vault-v1.0.0_contracts_sovereign_vault_sovereign-vault_pkg0.0.0_cli25.1.0",
@@ -420,6 +480,66 @@
     "repo": "skyhitz/hitz-gravity",
     "release": "v1.0.0_contracts_gravity_token_gravity-token_pkg0.0.0_cli25.1.0",
     "asset": "gravity-token_v0.0.0.wasm"
+   },
+   {
+    "wasm": "019639007ca1ed13cc0a584734eb4deb8e8daba575bd976db17c3b33fe38b7fe",
+    "repo": "stellar-registry/perch",
+    "release": "perch-ed25519-verifier-v10.0.3",
+    "asset": "perch-ed25519-verifier_v10.0.3.wasm"
+   },
+   {
+    "wasm": "05fc411729f6f727f1a7839ddd5988ef6b369f1a2f63c8ed54829e518eb83647",
+    "repo": "stellar-registry/perch",
+    "release": "perch-spending-limit-v0.1.5",
+    "asset": "perch-spending-limit_v0.1.5.wasm"
+   },
+   {
+    "wasm": "0acc4da2b0b44b70988fe9a3b64b31e7ace166e5a949e9e6846f72c6ce93c055",
+    "repo": "stellar-registry/perch",
+    "release": "perch-constructorless-registry-v0.1.0",
+    "asset": "perch-constructorless-registry_v0.1.0.wasm"
+   },
+   {
+    "wasm": "2730a7d39d619579bb7873818900fa5f9150d69d49fa1ee3b4a38f61ba768a16",
+    "repo": "stellar-registry/perch",
+    "release": "perch-doc-compiler-v0.3.5",
+    "asset": "perch-doc-compiler_v0.3.5.wasm"
+   },
+   {
+    "wasm": "668a8ea48deb16a54448435f4576dce09fe85b0b573c042eef54ac5b0bcf6e45",
+    "repo": "stellar-registry/perch",
+    "release": "perch-interpreter-v0.2.0",
+    "asset": "perch-interpreter_v0.2.0.wasm"
+   },
+   {
+    "wasm": "8c043dcc24f944d7c3e349fb5fd83cedba4a9124b5791b625bd76b520b0f4a80",
+    "repo": "stellar-registry/perch",
+    "release": "perch-spending-limit-v0.1.4",
+    "asset": "perch-spending-limit_v0.1.4.wasm"
+   },
+   {
+    "wasm": "a5f7b4e82219d386bdf33611b43706295ea243a6b8e35d27b3a793966f9c3a7c",
+    "repo": "stellar-registry/perch",
+    "release": "perch-mldsa-verifier-v0.2.0",
+    "asset": "perch-mldsa-verifier_v0.2.0.wasm"
+   },
+   {
+    "wasm": "c92b48e47e83c333e24db25873418857c255569ff154b53c1e6a27f3a516405e",
+    "repo": "stellar-registry/perch",
+    "release": "perch-doc-compiler-v0.4.0",
+    "asset": "perch-doc-compiler_v0.4.0.wasm"
+   },
+   {
+    "wasm": "defdab3434b361272c2461a174b94271a49e67fa0a6714b53689aca32e8d1592",
+    "repo": "stellar-registry/perch",
+    "release": "perch-ed25519-verifier-v10.0.2",
+    "asset": "perch-ed25519-verifier_v10.0.2.wasm"
+   },
+   {
+    "wasm": "f884913eba4a9491f8bcf89d1a687381c7c0699b148f98f8dc344e9a6223b26e",
+    "repo": "stellar-registry/perch",
+    "release": "perch-interpreter-v0.1.6",
+    "asset": "perch-interpreter_v0.1.6.wasm"
    },
    {
     "wasm": "3c8d0b8b347752e57abe0b50380401ca8f5793bc971b685fd072571bbf5d54cc",
@@ -452,6 +572,18 @@
     "asset": "august-vault_v0.1.1.wasm"
    },
    {
+    "wasm": "308f13398e80c8c523149073af83846b996e469597c2e4baa8c436722037a5e8",
+    "repo": "zenith-protocols/orbit-contracts",
+    "release": "v1_treasury_pkg0.1.0_cli22.0.1",
+    "asset": "treasury_v0.1.0.wasm"
+   },
+   {
+    "wasm": "a02e9658180cddf16a7c8b53154ee4b5f0e0473a6ff50685f494461d8516691c",
+    "repo": "zenith-protocols/orbit-contracts",
+    "release": "v1_dao-utils_pkg0.1.0_cli22.0.1",
+    "asset": "dao-utils_v0.1.0.wasm"
+   },
+   {
     "wasm": "a71a844eec784d1a5ef201bbbd4c641980900fc128cb927b7c07720f7ae48cab",
     "repo": "zenith-protocols/orbit-contracts",
     "release": "v2.0_bridge-oracle_pkg1.0.0_cli22.8.1",
@@ -462,6 +594,12 @@
     "repo": "zenith-protocols/orbit-contracts",
     "release": "v2.0_treasury_pkg1.0.0_cli22.8.1",
     "asset": "treasury_v1.0.0.wasm"
+   },
+   {
+    "wasm": "ebc89ee1ea8b6d4ae48a4f74c06aa6ccc071abd49399677bb934142d0567ed8e",
+    "repo": "zenith-protocols/orbit-contracts",
+    "release": "v1_bridge-oracle_pkg0.1.0_cli22.0.1",
+    "asset": "bridge-oracle_v0.1.0.wasm"
    }
   ]
  },
@@ -476,9 +614,9 @@
  },
  "fleet": {
   "network": "testnet",
-  "contract": "CCDIY6E3G3HM3HDMBWVBQUZUBURT6V475XR2NYXFEYSWFSSEJOTYHDLR",
-  "verifier": "CDNX7FIXJQCJZM42KEBWS3AIORWMNWV2SP77NJXAL7AVSN65PB6HXW5I",
+  "contract": "CAGLTLOHRG72I3R46TAURWTQANQOCWKEBYFQETDMMXSVQ6BBBV2EGO5Q",
+  "verifier": "CASP5CMRIQINYC4XJGW3AXSNIOUP32YIEQ5TCKSO3R5NXOD3SODMRLRW",
   "members": 200,
-  "deployed_at": "2026-12-14T17:28:14.793Z"
+  "deployed_at": "2026-12-14T21:39:44.450Z"
  }
 }

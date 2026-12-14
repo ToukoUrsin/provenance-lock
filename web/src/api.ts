@@ -21,6 +21,7 @@ export type State = {
   foreign: { repo: string; release: string } | null;
   canAct: boolean;
   resetting?: boolean;
+  upgradeDelay: number;
   numbers: Record<string, any>;
   log: { at: string; kind: string; tx?: string; error: string | null; ok: boolean; tag: string | null }[];
 };

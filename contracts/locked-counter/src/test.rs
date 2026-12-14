@@ -30,7 +30,7 @@ fn attested_upgrade_replaces_code_and_refuses_the_rest() {
     env.mock_all_auths();
     let fake = env.register(FakeVerifier, ());
     let policy = Policy {
-        issuer: Bytes::new(&env), repo_id: Bytes::new(&env), ref_prefix: Bytes::new(&env), workflow_prefix: Bytes::new(&env), runner_env: Bytes::new(&env),
+        issuer: Bytes::new(&env), repo_id: Bytes::new(&env), ref_prefix: Bytes::new(&env), workflow_prefix: Bytes::new(&env), runner_env: Bytes::new(&env), subject_name: Bytes::new(&env),
         rekor_key: BytesN::from_array(&env, &[4; 65]),
         ct_log_key: BytesN::from_array(&env, &[4; 65]),
         fulcio_key_hash: BytesN::from_array(&env, &[0; 32]),

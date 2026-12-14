@@ -26,6 +26,7 @@ fn lock_error(e: lock_core::Error) -> LockError {
         E::WrongPredicate => LockError::WrongPredicate,
         E::NotATag => LockError::NotATag,
         E::NotFromFulcio => LockError::NotFromFulcio,
+        E::WrongArtifact => LockError::WrongArtifact,
     }
 }
 
@@ -55,14 +56,14 @@ pub struct Verifier;
 #[contractimpl]
 impl VerifierApi for Verifier {
     fn verify(env: Env, policy: Policy, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
-        let (iss, rid, rp, wp, re) = (v(&policy.issuer), v(&policy.repo_id), v(&policy.ref_prefix), v(&policy.workflow_prefix), v(&policy.runner_env));
+        let (iss, rid, rp, wp, re, sn) = (v(&policy.issuer), v(&policy.repo_id), v(&policy.ref_prefix), v(&policy.workflow_prefix), v(&policy.runner_env), v(&policy.subject_name));
         let key = policy.rekor_key.to_array();
         let ct = policy.ct_log_key.to_array();
         let fk = policy.fulcio_key_hash.to_array();
         let (cert, pt, pl, sig, body, cp) = (v(&bundle.cert), v(&bundle.payload_type), v(&bundle.payload), v(&bundle.sig), v(&bundle.body), v(&bundle.checkpoint));
         let proof: AVec<[u8; 32]> = bundle.proof.iter().map(|h| h.to_array()).collect();
         let root = bundle.root.to_array();
-        let p = lock_core::Policy { issuer: &iss, repo_id: &rid, ref_prefix: &rp, workflow_prefix: &wp, runner_env: &re, rekor_key: &key, ct_log_key: &ct, fulcio_key_hash: &fk };
+        let p = lock_core::Policy { issuer: &iss, repo_id: &rid, ref_prefix: &rp, workflow_prefix: &wp, runner_env: &re, subject_name: &sn, rekor_key: &key, ct_log_key: &ct, fulcio_key_hash: &fk };
         let b = lock_core::Bundle {
             cert: &cert,
             payload_type: &pt,

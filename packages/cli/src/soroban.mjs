@@ -38,7 +38,7 @@ function struct(/** @type {Record<string, xdr.ScVal>} */ fields) {
 }
 
 /**
- * @param {{issuer?: string, repoId: string, refPrefix?: string, workflowPrefix?: string, runnerEnv?: string, rekorKey: Buffer, ctLogKey: Buffer, fulcioKeyHash: Buffer}} p
+ * @param {{issuer?: string, repoId: string, refPrefix?: string, workflowPrefix?: string, runnerEnv?: string, subjectName?: string, rekorKey: Buffer, ctLogKey: Buffer, fulcioKeyHash: Buffer}} p
  */
 export function policyScVal(p) {
   return struct({
@@ -47,6 +47,7 @@ export function policyScVal(p) {
     ref_prefix: bytes(Buffer.from(p.refPrefix ?? 'refs/tags/v')),
     workflow_prefix: bytes(Buffer.from(p.workflowPrefix ?? '')),
     runner_env: bytes(Buffer.from(p.runnerEnv ?? '')),
+    subject_name: bytes(Buffer.from(p.subjectName ?? '')),
     rekor_key: bytes(p.rekorKey),
     ct_log_key: bytes(p.ctLogKey),
     fulcio_key_hash: bytes(p.fulcioKeyHash),
@@ -179,5 +180,5 @@ export function contractErrorCode(/** @type {any} */ x) {
 export const ERRORS = {
   1: 'BadCert', 2: 'WrongIssuer', 3: 'WrongRepo', 4: 'WrongRef', 5: 'SubjectMismatch', 6: 'BadSignature', 7: 'BodyMismatch',
   8: 'NotInLog', 9: 'BadCheckpoint', 10: 'Downgrade', 11: 'WrongWorkflow', 12: 'WrongRunner', 13: 'BadStatement', 14: 'BadBundle',
-  15: 'WrongPredicate', 16: 'NotATag', 17: 'NotFromFulcio', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending',
+  15: 'WrongPredicate', 16: 'NotATag', 17: 'NotFromFulcio', 18: 'WrongArtifact', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending', 24: 'NothingStaged', 25: 'AlreadyStaged',
 };

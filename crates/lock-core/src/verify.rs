@@ -15,6 +15,10 @@ pub struct Policy<'a> {
     pub workflow_prefix: &'a [u8],
     /// `github-hosted`, `self-hosted` or empty.
     pub runner_env: &'a [u8],
+    /// The artifact's file name in the in-toto subject (for example `pool.wasm`), or empty for any.
+    /// Pin it when one repository releases several contracts, so a sibling contract's genuine
+    /// build cannot be installed in place of this one.
+    pub subject_name: &'a [u8],
     /// Rekor's P-256 public key (SEC1 uncompressed).
     pub rekor_key: &'a [u8; 65],
     /// The Certificate Transparency log Fulcio submits to (ctfe.sigstore.dev), P-256.
@@ -83,7 +87,7 @@ pub fn tag_version(r: &[u8]) -> Option<(u32, u32, u32)> {
     }
 }
 
-fn check_statement(payload: &[u8], wasm_hash: &[u8; 32]) -> Result<(), Error> {
+fn check_statement(payload: &[u8], wasm_hash: &[u8; 32], subject_name: &[u8]) -> Result<(), Error> {
     let t = json::str_at(payload, 0, &[b"_type"]).map_err(|_| Error::BadStatement)?;
     if t != STATEMENT_V1 {
         return Err(Error::BadStatement);
@@ -94,14 +98,18 @@ fn check_statement(payload: &[u8], wasm_hash: &[u8; 32]) -> Result<(), Error> {
     }
     let subj = json::get(payload, 0, b"subject").ok().flatten().ok_or(Error::BadStatement)?;
     let want = hex_lower(wasm_hash);
+    let mut digest_found = false;
     for item in json::items(payload, subj).map_err(|_| Error::BadStatement)? {
         if let Ok(d) = json::str_at(payload, item, &[b"digest", b"sha256"]) {
             if d == want {
-                return Ok(());
+                if subject_name.is_empty() || json::str_at(payload, item, &[b"name"]).ok().as_deref() == Some(subject_name) {
+                    return Ok(());
+                }
+                digest_found = true;
             }
         }
     }
-    Err(Error::SubjectMismatch)
+    Err(if digest_found { Error::WrongArtifact } else { Error::SubjectMismatch })
 }
 
 /// DSSE pre-authentication encoding: what the signature covers.
@@ -306,7 +314,7 @@ pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) ->
     if b.payload_type != IN_TOTO_TYPE {
         return Err(Error::BadStatement);
     }
-    check_statement(b.payload, wasm_hash)?;
+    check_statement(b.payload, wasm_hash, p.subject_name)?;
     // 3. The certificate's key signed the statement (DSSE).
     let rs = der::ecdsa_rs_low_s(b.sig).ok_or(Error::BadSignature)?;
     if !c.p256_verify(&leaf.public_key, &pae(b.payload_type, b.payload), &rs) {

@@ -111,7 +111,7 @@ async function state() {
     demoRepo: st.demo_repo, policy: { repoId: st.policy.repoId, refPrefix: st.policy.refPrefix, workflowPrefix: st.policy.workflowPrefix }, delayLedgers: st.delay_ledgers,
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, installed: { tag: `v${v}`, commit: tagRef, workflow: '.github/workflows/release.yml' }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
-    pending: pending ? { readyAt: pending.ready_at } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
+    pending: pending ? { readyAt: pending.ready_at } : null, upgradeDelay: st.upgrade_delay ?? 0, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };
   stateCache = { at: Date.now(), value };
@@ -153,8 +153,9 @@ async function body(/** @type {import('node:http').IncomingMessage} */ req) {
   }
 }
 
-const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
-const COOLDOWN_MS = 4000;
+const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', insider: 'attackInsider', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
+const COOLDOWN_MS = 3000;
+const running = new Set();
 
 await loadIndex();
 
@@ -180,15 +181,19 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       const fn = ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)];
       if (!fn) return send(res, 400, { error: 'unknown action' });
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
+      if (running.has(ip)) return send(res, 429, { error: 'Your previous transaction is still running. Wait for its result.' });
       const wait = (lastByIp.get(ip) ?? 0) + COOLDOWN_MS - Date.now();
       if (wait > 0) {
         res.setHeader('retry-after', String(Math.ceil(wait / 1000)));
-        return send(res, 429, { error: `One action at a time: try again in ${Math.ceil(wait / 1000)} s.`, retryAfter: Math.ceil(wait / 1000) });
+        return send(res, 429, { error: `Try again in ${Math.ceil(wait / 1000)} s.`, retryAfter: Math.ceil(wait / 1000) });
       }
-      lastByIp.set(ip, Date.now() + 120000); // blocks a second click while this one runs
-      const result = await serial(() => live[fn]()).finally(() => lastByIp.set(ip, Date.now()));
+      running.add(ip);
+      const result = await serial(() => live[fn]()).finally(() => {
+        running.delete(ip);
+        lastByIp.set(ip, Date.now());
+      });
       if (kind === 'release' && result.done) resetWhenDone();
-      log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx, error: result.error ?? null, ok: kind === 'policy' ? !!result.cancelled?.ok : !!result.ok, tag: result.tag ?? null });
+      log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx ?? result.staged?.tx, error: result.error ?? null, ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);
     }

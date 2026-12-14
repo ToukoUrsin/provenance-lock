@@ -97,7 +97,7 @@ h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.025em; margin: 0 0 
 .code { font-family: var(--mono); font-size: 13px; color: var(--muted); background: #f1efe9; padding: 3px 8px; border-radius: 6px; }
 .tx { font-family: var(--mono); font-size: 13px; }
 
-.chain { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+.chain { list-style: none; padding: 0; margin: 18px 0 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; }
 .chain li { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 6px; align-content: start; font-size: 15px; animation: rise .5s ease both; }
 .chain li:nth-child(2) { animation-delay: .25s; } .chain li:nth-child(3) { animation-delay: .5s; } .chain li:nth-child(4) { animation-delay: .75s; }
 .chain .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--good); }
@@ -128,7 +128,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wr
   .top nav { gap: 14px; font-size: 14px; }
   .hero { padding-top: 20px; }
   .fleet { gap: 3px; padding: 10px; }
-  .attacks, .chain, .facts .grid { grid-template-columns: 1fr 1fr; }
+  .attacks, .facts .grid { grid-template-columns: 1fr 1fr; }
   .check .row { flex-wrap: wrap; }
   .check input { flex-basis: 100%; }
   .check button { flex: 1; }

@@ -73,6 +73,7 @@ fn verify_cost_on_real_bundles() {
             ref_prefix: Bytes::new(&env),
             workflow_prefix: Bytes::new(&env),
             runner_env: Bytes::new(&env),
+            subject_name: Bytes::new(&env),
             rekor_key: BytesN::from_array(&env, &key),
             ct_log_key: BytesN::from_array(&env, &ct),
             fulcio_key_hash: BytesN::from_array(&env, &fk),

@@ -6,6 +6,11 @@
 //! Changing the policy itself is slow on purpose: the admin proposes, everyone can see it for
 //! `delay` ledgers, the guardian can cancel, and only then can anyone apply it. A stolen admin
 //! key therefore cannot quietly point the fleet at the thief's own repository.
+//!
+//! Optional upgrade delay (`upgrade_delay` > 0): an attested upgrade is first *staged* and runs
+//! only after that many ledgers, and the guardian can veto it meanwhile. That covers the case a
+//! provenance check cannot: a compromised developer who can push a release tag gets a genuine
+//! attestation, but the staged release is public for the whole delay and the guardian stops it.
 #![no_std]
 use provenance_lock::{require_newer, Bundle, Claims, LockError, Policy, VerifierClient, Version};
 use soroban_sdk::{
@@ -38,6 +43,24 @@ pub struct PolicyProposed {
     pub ready_at: u32,
 }
 
+/// An attested upgrade waits its delay; the guardian may veto it.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeStaged {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    pub git_ref: String,
+    pub commit: String,
+    pub ready_at: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeVetoed {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+}
+
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PolicyApplied {
@@ -64,6 +87,18 @@ enum Key {
     Delay,
     Members,
     Upgrades,
+    UpgradeDelay,
+    Staged,
+}
+
+/// An attested upgrade waiting for its delay.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedUpgrade {
+    pub wasm_hash: BytesN<32>,
+    pub claims: Claims,
+    /// First ledger at which `execute_upgrade` succeeds.
+    pub ready_at: u32,
 }
 
 #[contracttype]
@@ -94,7 +129,7 @@ pub struct Fleet;
 impl Fleet {
     /// The fleet starts on `initial_wasm`, which must already pass the policy: every code the
     /// fleet ever runs is an attested release.
-    pub fn __constructor(env: Env, admin: Address, guardian: Address, verifier: Address, policy: Policy, initial_wasm: BytesN<32>, bundle: Bundle, delay_ledgers: u32) {
+    pub fn __constructor(env: Env, admin: Address, guardian: Address, verifier: Address, policy: Policy, initial_wasm: BytesN<32>, bundle: Bundle, delay_ledgers: u32, upgrade_delay: u32) {
         let claims = VerifierClient::new(&env, &verifier).verify(&policy, &initial_wasm, &bundle);
         require_newer(&env, &claims.version, None);
         let s = env.storage().instance();
@@ -103,6 +138,7 @@ impl Fleet {
         s.set(&Key::Verifier, &verifier);
         s.set(&Key::Policy, &policy);
         s.set(&Key::Delay, &delay_ledgers);
+        s.set(&Key::UpgradeDelay, &upgrade_delay);
         s.set(&Key::Version, &claims.version);
         s.set(&Key::Members, &0u32);
         s.set(&Key::Upgrades, &0u32);
@@ -129,21 +165,73 @@ impl Fleet {
         out
     }
 
-    /// Moves the whole fleet to `wasm_hash`. Needs the admin AND an attestation the verifier
-    /// accepts for a release tag newer than the installed one.
+    /// Moves the whole fleet to `wasm_hash` (or stages it, when an upgrade delay is set). Needs
+    /// the admin AND an attestation the verifier accepts for a release tag newer than the
+    /// installed one.
     pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
         get::<Address>(&env, Key::Admin).require_auth();
         let policy: Policy = get(&env, Key::Policy);
         let claims = VerifierClient::new(&env, &get(&env, Key::Verifier)).verify(&policy, &wasm_hash, &bundle);
         require_newer(&env, &claims.version, Some(get(&env, Key::Version)));
+        let delay: u32 = env.storage().instance().get(&Key::UpgradeDelay).unwrap_or(0);
+        if delay > 0 {
+            if env.storage().instance().has(&Key::Staged) {
+                panic_with_error!(&env, LockError::AlreadyStaged);
+            }
+            let ready_at = env.ledger().sequence() + delay;
+            env.storage().instance().set(&Key::Staged, &StagedUpgrade { wasm_hash: wasm_hash.clone(), claims: claims.clone(), ready_at });
+            UpgradeStaged { wasm_hash, git_ref: claims.git_ref.clone(), commit: claims.commit.clone(), ready_at }.publish(&env);
+            bump(&env);
+            return claims;
+        }
+        Self::install(&env, wasm_hash, &claims);
+        claims
+    }
+
+    /// Anyone can run a staged upgrade once its delay is over.
+    pub fn execute_upgrade(env: Env) -> Claims {
+        let s: StagedUpgrade = env.storage().instance().get(&Key::Staged).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingStaged));
+        if env.ledger().sequence() < s.ready_at {
+            panic_with_error!(&env, LockError::TooEarly);
+        }
+        require_newer(&env, &s.claims.version, Some(get(&env, Key::Version)));
+        env.storage().instance().remove(&Key::Staged);
+        Self::install(&env, s.wasm_hash, &s.claims);
+        s.claims
+    }
+
+    /// The guardian stops a staged upgrade (for example a release pushed by a compromised developer).
+    pub fn veto_upgrade(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        let s: StagedUpgrade = env.storage().instance().get(&Key::Staged).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingStaged));
+        env.storage().instance().remove(&Key::Staged);
+        UpgradeVetoed { wasm_hash: s.wasm_hash }.publish(&env);
+        bump(&env);
+    }
+
+    pub fn staged(env: Env) -> Option<StagedUpgrade> {
+        env.storage().instance().get(&Key::Staged)
+    }
+
+    pub fn upgrade_delay(env: Env) -> u32 {
+        env.storage().instance().get(&Key::UpgradeDelay).unwrap_or(0)
+    }
+}
+
+impl Fleet {
+    fn install(env: &Env, wasm_hash: BytesN<32>, claims: &Claims) {
+        let env = env.clone();
         env.executable_refs().set(&tag(&env), &wasm_hash);
         env.storage().instance().set(&Key::Version, &claims.version);
         let n: u32 = get(&env, Key::Upgrades);
         env.storage().instance().set(&Key::Upgrades, &(n + 1));
         Upgraded { wasm_hash, git_ref: claims.git_ref.clone(), commit: claims.commit.clone(), rekor_leaf_index: claims.leaf_index }.publish(&env);
         bump(&env);
-        claims
     }
+}
+
+#[contractimpl]
+impl Fleet {
 
     /// Starts the waiting period for a new policy.
     pub fn propose_policy(env: Env, policy: Policy) -> PendingPolicy {

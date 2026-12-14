@@ -106,7 +106,7 @@ fn load() -> (Vec<Case>, Trust) {
 const GH: &[u8] = b"https://token.actions.githubusercontent.com";
 
 fn policy<'a>(repo_id: &'a [u8], t: &'a Trust) -> Policy<'a> {
-    Policy { issuer: GH, repo_id, ref_prefix: b"", workflow_prefix: b"", runner_env: b"", rekor_key: &t.rekor, ct_log_key: &t.ct, fulcio_key_hash: &t.fulcio }
+    Policy { issuer: GH, repo_id, ref_prefix: b"", workflow_prefix: b"", runner_env: b"", subject_name: b"", rekor_key: &t.rekor, ct_log_key: &t.ct, fulcio_key_hash: &t.fulcio }
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn real_attestations_pass_and_tampered_fail() {
     let mut repos = std::collections::BTreeSet::new();
     let mut errors: BTreeMap<String, usize> = BTreeMap::new();
     let (mut ok, mut swapped, mut wrong_repo, mut wrong_ref, mut fuzz, mut fuzz_caught) = (0, 0, 0, 0, 0, 0);
-    let (mut forged_key, mut forged_claims) = (0, 0);
+    let (mut forged_key, mut forged_claims, mut name_pin) = (0, 0, 0);
     let attacker = SigningKey::from_bytes(&[7u8; 32].into()).unwrap();
     let attacker_pub = attacker.verifying_key().to_encoded_point(false);
     for (i, c) in cases.iter().enumerate() {
@@ -148,6 +148,18 @@ fn real_attestations_pass_and_tampered_fail() {
             }
         } else {
             wrong_repo += 1; // same repo neighbour: nothing to swap, counted as refused by construction
+        }
+        // Artifact name pin: the right name passes, a sibling's name is refused.
+        {
+            let st: serde_json::Value = serde_json::from_slice(&c.payload).unwrap();
+            let names: Vec<String> = st["subject"].as_array().unwrap().iter().filter(|s| s["digest"]["sha256"].as_str() == Some(&hex::encode(c.wasm))).map(|s| s["name"].as_str().unwrap().to_string()).collect();
+            let mut pn = policy(c.repo_id.as_bytes(), &key);
+            pn.subject_name = names[0].as_bytes();
+            let ok_name = verify(&Rc, &pn, &c.wasm, &c.bundle()).is_ok();
+            pn.subject_name = b"sibling_contract.wasm";
+            if ok_name && verify(&Rc, &pn, &c.wasm, &c.bundle()) == Err(Error::WrongArtifact) {
+                name_pin += 1;
+            }
         }
         // Release tags only.
         let mut pt = policy(c.repo_id.as_bytes(), &key);
@@ -223,7 +235,7 @@ fn real_attestations_pass_and_tampered_fail() {
         "bundles_total": n, "verified": ok, "repos": repos.len(), "errors": errors,
         "rejects_swapped": swapped, "rejects_wrong_repo": wrong_repo, "tag_rule_correct": wrong_ref,
         "fuzz_cases": fuzz, "fuzz_rejected": fuzz_caught,
-        "forged_key_rejected": forged_key, "forged_claims_rejected": forged_claims,
+        "forged_key_rejected": forged_key, "forged_claims_rejected": forged_claims, "artifact_pin_correct": name_pin,
     });
     fs::create_dir_all(root_dir().join("target")).unwrap();
     fs::write(root_dir().join("target/lock-core-report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
@@ -235,6 +247,7 @@ fn real_attestations_pass_and_tampered_fail() {
     assert_eq!(fuzz_caught, fuzz, "every tampered copy is refused");
     assert_eq!(forged_key, n, "a look-alike certificate with the attacker's key is refused");
     assert_eq!(forged_claims, n, "a certificate with rewritten claims is refused");
+    assert_eq!(name_pin, n, "the artifact-name pin accepts the right name and refuses a sibling's");
 }
 
 fn clone(c: &Case) -> Case {

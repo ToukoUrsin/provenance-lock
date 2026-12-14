@@ -26,6 +26,7 @@ fn policy(env: &Env, repo: &str) -> Policy {
         ref_prefix: Bytes::from_slice(env, b"refs/tags/v"),
         workflow_prefix: Bytes::new(env),
         runner_env: Bytes::new(env),
+        subject_name: Bytes::new(env),
         rekor_key: BytesN::from_array(env, &[4u8; 65]),
         ct_log_key: BytesN::from_array(env, &[4u8; 65]),
         fulcio_key_hash: BytesN::from_array(env, &[0u8; 32]),
@@ -82,7 +83,7 @@ fn setup() -> T {
     set_claims(&env, &fake, &w1, (0, 9, 0));
     let fleet_id = env.register(
         Fleet,
-        (Address::generate(&env), Address::generate(&env), fake.clone(), policy(&env, "1"), w1.clone(), bundle(&env), 100u32),
+        (Address::generate(&env), Address::generate(&env), fake.clone(), policy(&env, "1"), w1.clone(), bundle(&env), 100u32, 0u32),
     );
     let fleet = FleetClient::new(&env, &fleet_id);
     T { env, fleet, fake, w1, w2 }
@@ -166,7 +167,7 @@ fn upgrade_needs_the_admin() {
     let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
     env.mock_all_auths();
     set_claims(&env, &fake, &w1, (1, 0, 0));
-    let fleet_id = env.register(Fleet, (admin, Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32));
+    let fleet_id = env.register(Fleet, (admin, Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32, 0u32));
     env.set_auths(&[]);
     let fleet = FleetClient::new(&env, &fleet_id);
     assert!(fleet.try_upgrade(&BytesN::from_array(&env, &[2; 32]), &bundle(&env)).is_err());
@@ -200,5 +201,33 @@ fn an_unattested_first_release_cannot_start_a_fleet() {
     let fake = env.register(FakeVerifier, ());
     let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
     set_claims(&env, &fake, &BytesN::from_array(&env, &[9; 32]), (1, 0, 0));
-    env.register(Fleet, (Address::generate(&env), Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32));
+    env.register(Fleet, (Address::generate(&env), Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32, 0u32));
+}
+
+#[test]
+fn with_an_upgrade_delay_a_genuine_release_waits_and_the_guardian_can_veto_it() {
+    let env = Env::default();
+    env.mock_all_auths();
+    let fake = env.register(FakeVerifier, ());
+    let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
+    let w2 = env.deployer().upload_contract_wasm(OTHER_WASM);
+    set_claims(&env, &fake, &w1, (1, 0, 0));
+    let id = env.register(Fleet, (Address::generate(&env), Address::generate(&env), fake.clone(), policy(&env, "1"), w1.clone(), bundle(&env), 100u32, 50u32));
+    let f = FleetClient::new(&env, &id);
+    set_claims(&env, &fake, &w2, (1, 1, 0));
+    // A release pushed by a compromised developer: genuine attestation, so it stages.
+    f.upgrade(&w2, &bundle(&env));
+    assert_eq!(f.current(), w1);
+    assert_eq!(f.staged().unwrap().ready_at, env.ledger().sequence() + 50);
+    assert_eq!(f.try_execute_upgrade().err().unwrap().unwrap(), LockError::TooEarly.into());
+    assert_eq!(f.try_upgrade(&w2, &bundle(&env)).err().unwrap().unwrap(), LockError::AlreadyStaged.into());
+    f.veto_upgrade();
+    assert_eq!(f.staged(), None);
+    assert_eq!(f.try_execute_upgrade().err().unwrap().unwrap(), LockError::NothingStaged.into());
+    // Unopposed, it runs after the delay.
+    f.upgrade(&w2, &bundle(&env));
+    env.ledger().with_mut(|l| l.sequence_number += 50);
+    f.execute_upgrade();
+    assert_eq!(f.current(), w2);
+    assert_eq!(f.version(), Version { major: 1, minor: 1, patch: 0 });
 }

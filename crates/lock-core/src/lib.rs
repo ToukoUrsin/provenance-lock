@@ -61,6 +61,8 @@ pub enum Error {
     /// No valid Certificate Transparency timestamp shows Fulcio issued the certificate
     /// (for example a self-signed certificate that copies GitHub's fields).
     NotFromFulcio = 17,
+    /// The attestation is for this wasm, but under another artifact name than the policy pins.
+    WrongArtifact = 18,
 }
 
 pub(crate) fn hex_lower(data: &[u8]) -> alloc::vec::Vec<u8> {

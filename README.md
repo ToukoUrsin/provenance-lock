@@ -16,35 +16,36 @@ From [numbers.json](numbers.json) (`make measure`, measured 2026-12-14):
 
 | | |
 |---|---|
-| Real GitHub attestations of Soroban release wasms that verify on-chain | **374 of 374**, from 55 repositories (every public one we found; 13 timestamp-only bundles without a Rekor proof were skipped) |
-| Same attestation, swapped wasm (a laptop build) | refused 374 of 374 |
-| Genuine attestation from another repository | refused 374 of 374 |
-| Look-alike certificate: a real one with the attacker's key, statement re-signed | refused 374 of 374 |
-| Real certificate with its repository id rewritten | refused 374 of 374 |
-| One flipped byte in any signed field (cert, statement, signature, log entry, checkpoint, proof) | **47,119 of 47,119** refused |
+| Real GitHub attestations of Soroban release wasms that verify on-chain | **533 of 533**, from 66 repositories (every public build attestation we found; 13 timestamp-only bundles without a Rekor proof and 7 SBOM attestations were skipped) |
+| Same attestation, swapped wasm (a laptop build) | refused 533 of 533 |
+| Genuine attestation from another repository | refused 533 of 533 |
+| Look-alike certificate: a real one with the attacker's key, statement re-signed | refused 533 of 533 |
+| Real certificate with its repository id rewritten | refused 533 of 533 |
+| One flipped byte in any signed field (cert, statement, signature, log entry, checkpoint, proof) | **67,140 of 67,140** refused |
 | Cost of one check in the compiled verifier under Soroban metering | median 48.9M CPU instructions = **12.2%** of the 400M per-transaction limit (max 13.1%) |
-| Attested Soroban wasms already deployed on mainnet | **71** of 203 |
+| Attested Soroban wasms already deployed on mainnet | **94** of 313, from 31 repositories |
 
 The baseline today is an admin-key-only upgrade: it accepts every one of those swapped, foreign and forged builds.
 
 ## Try it (the live demo)
 
-The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CCDIY6E3G3HM3HDMBWVBQUZUBURT6V475XR2NYXFEYSWFSSEJOTYHDLR), [verifier](https://stellar.expert/explorer/testnet/contract/CDNX7FIXJQCJZM42KEBWS3AIORWMNWV2SP77NJXAL7AVSN65PB6HXW5I), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The server holds the fleet's admin key and signs whatever you pick:
+The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CAGLTLOHRG72I3R46TAURWTQANQOCWKEBYFQETDMMXSVQ6BBBV2EGO5Q), [verifier](https://stellar.expert/explorer/testnet/contract/CASP5CMRIQINYC4XJGW3AXSNIOUP32YIEQ5TCKSO3R5NXOD3SODMRLRW), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The server holds the fleet's admin key and signs whatever you pick:
 
 | Button | What it sends | Result (example transaction) |
 |---|---|---|
-| Install my backdoor | `upgrade(backdoor_wasm, genuine attestation of the installed release)` | failed, `Error(Contract, #5)` SubjectMismatch [f6d54ce2…](https://stellar.expert/explorer/testnet/tx/f6d54ce2bc053acfa962229b346db7786037a111fcfc426632c53fce2070aeea) |
-| Forge GitHub's certificate | a copy of the release's real Fulcio certificate with the attacker's key, and a statement for the backdoor signed with it | failed, the CT log signature check (`Error(Crypto)`, NotFromFulcio) [d2dd3324…](https://stellar.expert/explorer/testnet/tx/d2dd33243373faf6bb1e69cdc1a174755c0d2d5f59a85be34d7c310173288823) |
-| Borrow a real proof | Reflector's real attestation for its mainnet oracle wasm | failed, `#3` WrongRepo [68e87d4a…](https://stellar.expert/explorer/testnet/tx/68e87d4a7c5ad285155653be052fc93e4cc8b566eea32143babc5d6d93547206) |
-| Roll back to v1.0.0 | the genuine, older release | failed, `#10` Downgrade [f95fb01a…](https://stellar.expert/explorer/testnet/tx/f95fb01a628bacbfa27bf1e3f92b09f07187bd765105d7f09fb26bbe1c00798d) |
-| Change the rules | `propose_policy` pointing at another repo | only a *pending* change that waits 17280 ledgers (about a day) in public; the guardian cancels it [2600d23d…](https://stellar.expert/explorer/testnet/tx/2600d23d95e14d0f83726ce5f2a1b8ac583cf2c07d20b29153b80bd97ee2677c), [0bceada5…](https://stellar.expert/explorer/testnet/tx/0bceada50d3b02184c8a5356f273aba68348a0b1e0d47ada998bee58e0c1f912) |
-| Install the next release | the next tag of [lock-demo-vault](https://github.com/ToukoUrsin/lock-demo-vault), built and attested by its [release workflow](https://github.com/ToukoUrsin/lock-demo-vault/blob/main/.github/workflows/release.yml) | one transaction, all 200 contracts run the new code |
+| Install my backdoor | `upgrade(backdoor_wasm, genuine attestation of the installed release)` | failed, `Error(Contract, #5)` SubjectMismatch [8a368a91…](https://stellar.expert/explorer/testnet/tx/8a368a9119a56f387324565e697707bfc9b6cb70b552c4cc342553e94a8f7246) |
+| Forge GitHub's certificate | a copy of the release's real Fulcio certificate with the attacker's key, and a statement for the backdoor signed with it | failed, the CT log signature check (`Error(Crypto)`, NotFromFulcio) [26a88c4e…](https://stellar.expert/explorer/testnet/tx/26a88c4ede16e738c523c406e374dd2ef7c8aa9e566285c31d4e84601d867cf7) |
+| Borrow a real proof | Reflector's real attestation for its mainnet oracle wasm | failed, `#3` WrongRepo [c2a73461…](https://stellar.expert/explorer/testnet/tx/c2a73461a17351f9c6cf081aeaedacbc5b7a2d4d159ed86e6fd2f122fa435a8d) |
+| Roll back to v1.0.0 | the genuine, older release | failed, `#10` Downgrade |
+| Change the rules | `propose_policy` pointing at another repo | only a *pending* change that waits 17280 ledgers (about a day) in public; the guardian cancels it [1dc004d0…](https://stellar.expert/explorer/testnet/tx/1dc004d0fa7e70935e1bf04bb410483b8af8d7968ab63c49cf8b159652e21e1c), [231fb35d…](https://stellar.expert/explorer/testnet/tx/231fb35d7dd8478da5f4b0009aef293a0c67f2c146238de05dadefc0f1c7a77f) |
+| Push a release from a hacked laptop | the next tag's genuine attestation | accepted only as a staged upgrade that waits 2 ledgers; the guardian vetoes it |
+| Install the next release | the next tag of [lock-demo-vault](https://github.com/ToukoUrsin/lock-demo-vault), built and attested by its [release workflow](https://github.com/ToukoUrsin/lock-demo-vault/blob/main/.github/workflows/release.yml) | staged, 2 ledgers for a veto, then one transaction switches all 200 contracts |
 
 Refusals are submitted on purpose (not just simulated), so each one is a failed transaction anyone can open on stellar.expert. "Verify any release" on the site runs the deployed verifier (as a simulation, no fee) on any public GitHub release you name.
 
 ## Who it is for
 
-Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 71 builds that GitHub Actions attested already run on mainnet, from 24 repositories, so these teams could add the lock without touching their release process: [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity), [CometDEX/comet-contracts-v1](https://github.com/CometDEX/comet-contracts-v1) and 14 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
+Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 94 builds that GitHub Actions attested already run on mainnet, from 31 repositories, so these teams already have the proof the lock checks; each would add the one-line check to its upgrade function (one ordinary upgrade) and keep its release process: [stellar-registry/perch](https://github.com/stellar-registry/perch), [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [zenith-protocols/orbit-contracts](https://github.com/zenith-protocols/orbit-contracts), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [blend-capital/blend-contracts-v2](https://github.com/blend-capital/blend-contracts-v2), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity) and 19 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
 
 ## Use it in your contract
 
@@ -62,6 +63,7 @@ pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
 - `ref_prefix`: e.g. `refs/tags/v` (release tags only; versions must increase)
 - `workflow_prefix`: e.g. `https://github.com/OWNER/REPO/.github/workflows/release.yml@refs/tags/v` (optional)
 - `runner_env`: `github-hosted` to refuse self-hosted runners (optional)
+- `subject_name`: the artifact's file name in the attestation, e.g. `pool.wasm` (optional; pin it when one repository releases several contracts, so a sibling contract's genuine build cannot replace this one)
 - `rekor_key`: Rekor's public key
 - `ct_log_key`, `fulcio_key_hash`: Sigstore's Certificate Transparency log key and the Fulcio intermediate's key hash (all three from Sigstore's [trusted_root.json](https://github.com/sigstore/root-signing/blob/main/targets/trusted_root.json); [packages/cli/src/trust.mjs](packages/cli/src/trust.mjs) reads them)
 
@@ -95,7 +97,7 @@ The shared [verifier](contracts/verifier/src/lib.rs) runs [lock-core](crates/loc
 6. **Really in the log.** RFC 9162 inclusion proof from that entry to the checkpoint root.
 7. **Checkpoint signed by Rekor.** Tree size and root must match, the signer name and key hint must match the pinned key, and the P-256 signature must verify.
 
-The [fleet](contracts/fleet/src/lib.rs) owns the CAP-85 executable ref. Its constructor already requires an attested first release, so every code the fleet ever runs is an attested build. Members are deployed with `ContractExecutable::ExternalRef(fleet, "fleet")` and have no other code path. Policy changes are timelocked (`propose_policy` → wait `delay` ledgers → `apply_policy`), and a guardian can `cancel_policy`, so a stolen admin key cannot quietly repoint the lock at the thief's repository.
+The [fleet](contracts/fleet/src/lib.rs) owns the CAP-85 executable ref. Its constructor already requires an attested first release, so every code the fleet ever runs is an attested build. With `upgrade_delay` > 0 an attested upgrade is first staged and runs only after that many ledgers (`execute_upgrade`, callable by anyone), and the guardian can `veto_upgrade` meanwhile. That covers what provenance alone cannot: a developer whose laptop is compromised can push a release tag and get a genuine attestation, but the staged release is public for the whole delay. The demo fleet uses 2 ledgers (about 10 s) so visitors can see it; a real deployment would use hours to a day. Members are deployed with `ContractExecutable::ExternalRef(fleet, "fleet")` and have no other code path. Policy changes are timelocked (`propose_policy` → wait `delay` ledgers → `apply_policy`), and a guardian can `cancel_policy`, so a stolen admin key cannot quietly repoint the lock at the thief's repository.
 
 ## How to run
 
@@ -130,7 +132,7 @@ cd web && npx vite build && cd .. && ADMIN_SECRET=... GUARDIAN_SECRET=... node w
 - The demo fleet's releases are built on a **self-hosted** runner (this GitHub account cannot start hosted runners); the certificate says so (`runner: self-hosted`) and a policy can require `github-hosted`.
 - Trust roots: GitHub's OIDC issuer, Fulcio (through its Certificate Transparency log) and Rekor. The Fulcio P-384 signature itself is not re-checked (no Soroban host function for P-384); the CT log's timestamp proves the issuance instead, as Sigstore clients do. Key rotation means a policy update, through the same timelock.
 - On-chain, a failed P-256 check stops the transaction with a host error (`Error(Crypto, InvalidInput)`) rather than a contract error code; the off-chain tests report it as `NotFromFulcio`.
-- What it does not stop: malicious code merged and released through your own repository and workflow. Branch protection and required reviews still matter; the timelock and guardian give watchers a window.
+- What provenance alone does not stop: malicious code merged and released through your own repository and workflow (for example from a compromised developer laptop with push rights). The upgrade delay and guardian veto give watchers a window; GitHub tag rulesets and required reviews still matter.
 - Rekor v2 (tile-based) bundles are not supported yet; every GitHub bundle we found uses Rekor v1.
 - The demo's admin and guardian keys are testnet keys held by the server; the page never shows them.
 
