@@ -42,12 +42,25 @@ h1 { font-size: clamp(34px, 6vw, 60px); line-height: 1.04; letter-spacing: -0.03
   border: 1px solid var(--line);
   border-radius: 14px;
 }
-.cell { aspect-ratio: 1; border-radius: 3px; display: block; transition: transform .15s ease, background-color .35s ease; }
+.cell { aspect-ratio: 1; border-radius: 3px; display: block; background: var(--good); transition: transform .15s ease, background-color .35s ease; }
+.cell.old { background: #b9bdb6; }
+.cell.new { animation: pop .45s ease both; }
+@keyframes pop { 0% { transform: scale(.6); background: #3fbf7f; } 60% { transform: scale(1.18); } 100% { transform: scale(1); } }
 .cell:hover { transform: scale(1.35); }
 .cell.ghost { background: #e9e7e0; animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
-.caption { color: var(--muted); font-size: 15px; margin: 12px 2px 0; }
-.caption b { color: var(--ink); font-weight: 600; }
+.stage { position: relative; }
+.stamp {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%) rotate(-8deg);
+  font-size: clamp(36px, 8vw, 84px); font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--bad); border: 6px solid var(--bad); border-radius: 14px; padding: 4px 26px; background: rgba(255,255,255,.88);
+  animation: stamp 2.4s ease both; pointer-events: none;
+}
+@keyframes stamp { 0% { opacity: 0; transform: translate(-50%, -50%) rotate(-8deg) scale(1.6); } 12% { opacity: 1; transform: translate(-50%, -50%) rotate(-8deg) scale(1); } 80% { opacity: 1; } 100% { opacity: 0; } }
+.seal { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 14px 2px 0; font-size: 15px; color: #3c4043; }
+@media (max-width: 720px) { .seal { font-size: 14px; } .seal .muted { flex-basis: 100%; } }
+.seal .pill { background: var(--good); color: #fff; font-weight: 640; padding: 3px 10px; border-radius: 999px; font-size: 14px; }
+.muted { color: var(--muted); }
 
 .panel { padding: 44px 0 8px; border-top: 1px solid var(--line); margin-top: 36px; }
 h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.025em; margin: 0 0 8px; font-weight: 680; }

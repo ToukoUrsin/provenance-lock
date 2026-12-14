@@ -14,6 +14,7 @@ export type State = {
   pointing: number;
   upgrades: number;
   sample: { id: string; version: string | null };
+  installed: { tag: string; commit: string | null; workflow: string };
   releases: string[];
   next: string | null;
   pending: { readyAt: number } | null;

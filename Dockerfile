@@ -19,7 +19,7 @@ COPY packages packages
 COPY deploy/testnet.json deploy/testnet.json
 COPY fixtures fixtures
 COPY numbers.json* ./
-COPY web/server.mjs web/server.mjs
+COPY web/server.mjs web/api.mjs web/
 COPY --from=build /app/web/dist web/dist
 EXPOSE 8080
 CMD ["node", "web/server.mjs"]

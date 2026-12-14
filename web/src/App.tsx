@@ -17,10 +17,6 @@ const NAMES: Record<string, string> = {
   Downgrade: 'Older than the installed release',
 };
 
-function hue(v: string) {
-  const minor = Number(v.split('.')[1] ?? 0);
-  return (150 + minor * 37) % 360;
-}
 
 function Fleet({ s, flip }: { s: State | null; flip: { from: string; to: string; at: number } | null }) {
   const n = s?.members.length ?? 200;
@@ -42,11 +38,14 @@ function Fleet({ s, flip }: { s: State | null; flip: { from: string; to: string;
         const row = Math.floor(i / 20);
         const delay = (col + row) * 55;
         let v = s?.version ?? '';
-        if (flip) v = now - flip.at > delay ? flip.to : flip.from;
+        let old = false;
+        if (flip) {
+          old = now - flip.at <= delay;
+          v = old ? flip.from : flip.to;
+        }
         const id = s?.members[i];
-        const style = s ? { background: `hsl(${hue(v)} 45% 42%)` } : undefined;
         return id ? (
-          <a key={i} className="cell" style={style} href={`${s!.explorer}/contract/${id}`} target="_blank" rel="noreferrer" title={`${id} · v${v}`} />
+          <a key={i} className={`cell${old ? ' old' : ''}${flip && !old ? ' new' : ''}`} href={`${s!.explorer}/contract/${id}`} target="_blank" rel="noreferrer" title={`${id} · v${v}`} />
         ) : (
           <span key={i} className="cell ghost" />
         );
@@ -156,6 +155,7 @@ export function App() {
   const [result, setResult] = useState<any>(null);
   const [rel, setRel] = useState<any>(null);
   const [flip, setFlip] = useState<{ from: string; to: string; at: number } | null>(null);
+  const [stamp, setStamp] = useState(0);
   const timer = useRef<number>(0);
 
   const load = async () => {
@@ -182,7 +182,13 @@ export function App() {
       if (kind === 'release') {
         setRel(r);
         if (r.ok && s) setFlip({ from: s.version, to: r.tag.replace(/^v/, ''), at: performance.now() });
-      } else setResult(r);
+      } else {
+        setResult(r);
+        if (r.kind && r.kind !== 'policy' && !r.skipped) {
+          setStamp(Date.now());
+          window.setTimeout(() => setStamp(0), 2400);
+        }
+      }
       await load();
     } catch (e: any) {
       (kind === 'release' ? setRel : setResult)({ error: e.message });
@@ -214,10 +220,22 @@ export function App() {
         <p className="lede">
           These {s?.members.length ?? 200} Stellar contracts share one piece of code. It only changes to a build that GitHub Actions made from a tagged release of one repository. The contract checks GitHub's proof itself.
         </p>
-        <Fleet s={s} flip={flip} />
-        <p className="caption">
-          {s ? <>All {s.pointing} run <b>v{flip ? flip.to : s.version}</b> · live from Stellar testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet contract ↗</a></> : err ? `Testnet is slow to answer: ${err}` : 'Reading the fleet from Stellar testnet…'}
-        </p>
+        <div className={`stage ${stamp ? 'stamped' : ''}`}>
+          <Fleet s={s} flip={flip} />
+          {stamp ? <div className="stamp" key={stamp}>Refused</div> : null}
+        </div>
+        <div className="seal">
+          {s ? (
+            <>
+              <span className="pill">Running {s.installed.tag}</span>
+              <span>built by GitHub Actions from <a href={`https://github.com/${s.demoRepo}`} target="_blank" rel="noreferrer">{s.demoRepo}</a></span>
+              {s.installed.commit && <a className="code" href={`https://github.com/${s.demoRepo}/commit/${s.installed.commit}`} target="_blank" rel="noreferrer">commit {s.installed.commit.slice(0, 7)}</a>}
+              <span className="muted">· all {s.pointing} contracts · live on testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet ↗</a></span>
+            </>
+          ) : (
+            <span className="muted">{err ? `Testnet is slow to answer: ${err}` : 'Reading the fleet from Stellar testnet…'}</span>
+          )}
+        </div>
       </section>
 
       <section id="try" className="panel">
