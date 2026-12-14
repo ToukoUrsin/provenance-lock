@@ -3,7 +3,7 @@
 extern crate std;
 use super::*;
 use provenance_lock::VerifierApi;
-use soroban_sdk::{bytes, contract, contractimpl, testutils::{Address as _, Ledger}, Bytes, Env};
+use soroban_sdk::{bytes, contract, contractimpl, symbol_short, testutils::{Address as _, Ledger}, Bytes, Env};
 
 #[contract]
 struct FakeVerifier;

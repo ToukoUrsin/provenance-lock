@@ -9,8 +9,46 @@
 #![no_std]
 use provenance_lock::{require_newer, Bundle, Claims, LockError, Policy, VerifierClient, Version};
 use soroban_sdk::{
-    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, BytesN, ContractExecutable, ContractExecutableRef, Env, String, Vec,
+    contract, contractevent, contractimpl, contracttype, panic_with_error, Address, Bytes, BytesN, ContractExecutable, ContractExecutableRef, Env, String, Vec,
 };
+
+/// New members were deployed.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MembersDeployed {
+    pub count: u32,
+}
+
+/// The whole fleet now runs `wasm_hash`.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Upgraded {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    pub git_ref: String,
+    pub commit: String,
+    pub rekor_leaf_index: u64,
+}
+
+/// A policy change started its waiting period.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyProposed {
+    pub repo_id: Bytes,
+    pub ready_at: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyApplied {
+    pub repo_id: Bytes,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyCancelled {
+    pub repo_id: Bytes,
+}
 
 pub const TAG: &str = "fleet";
 
@@ -82,7 +120,7 @@ impl Fleet {
         }
         let n: u32 = get(&env, Key::Members);
         env.storage().instance().set(&Key::Members, &(n + out.len()));
-        env.events().publish((symbol_short!("members"),), out.len());
+        MembersDeployed { count: out.len() }.publish(&env);
         bump(&env);
         out
     }
@@ -98,7 +136,7 @@ impl Fleet {
         env.storage().instance().set(&Key::Version, &claims.version);
         let n: u32 = get(&env, Key::Upgrades);
         env.storage().instance().set(&Key::Upgrades, &(n + 1));
-        env.events().publish((symbol_short!("upgraded"), claims.leaf_index), (wasm_hash, claims.git_ref.clone()));
+        Upgraded { wasm_hash, git_ref: claims.git_ref.clone(), commit: claims.commit.clone(), rekor_leaf_index: claims.leaf_index }.publish(&env);
         bump(&env);
         claims
     }
@@ -112,7 +150,7 @@ impl Fleet {
         let delay: u32 = get(&env, Key::Delay);
         let p = PendingPolicy { policy, ready_at: env.ledger().sequence() + delay };
         env.storage().instance().set(&Key::Pending, &p);
-        env.events().publish((symbol_short!("proposed"),), p.ready_at);
+        PolicyProposed { repo_id: p.policy.repo_id.clone(), ready_at: p.ready_at }.publish(&env);
         bump(&env);
         p
     }
@@ -125,7 +163,7 @@ impl Fleet {
         }
         env.storage().instance().set(&Key::Policy, &p.policy);
         env.storage().instance().remove(&Key::Pending);
-        env.events().publish((symbol_short!("applied"),), ());
+        PolicyApplied { repo_id: p.policy.repo_id.clone() }.publish(&env);
         bump(&env);
         p.policy
     }
@@ -136,8 +174,9 @@ impl Fleet {
         if !env.storage().instance().has(&Key::Pending) {
             panic_with_error!(&env, LockError::NothingPending);
         }
+        let p: PendingPolicy = env.storage().instance().get(&Key::Pending).unwrap();
         env.storage().instance().remove(&Key::Pending);
-        env.events().publish((symbol_short!("cancel"),), ());
+        PolicyCancelled { repo_id: p.policy.repo_id }.publish(&env);
         bump(&env);
     }
 

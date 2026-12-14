@@ -37,3 +37,6 @@ impl LockedCounter {
         provenance_lock::require_attested_upgrade(&env, &verifier, &policy, &wasm_hash, &bundle)
     }
 }
+
+#[cfg(test)]
+mod test;

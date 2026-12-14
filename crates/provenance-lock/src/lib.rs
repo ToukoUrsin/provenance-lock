@@ -13,7 +13,17 @@
 //! from the ref and with the workflow your [`Policy`] pins, and that the attestation is in
 //! Sigstore's public Rekor log. Release versions must go up.
 #![no_std]
-use soroban_sdk::{contractclient, contracterror, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN, Env, String, Vec};
+use soroban_sdk::{contractclient, contracterror, contractevent, contracttype, panic_with_error, symbol_short, Address, Bytes, BytesN, ContractExecutable, Env, String, Vec};
+
+/// Emitted by [`require_attested_upgrade`] when a contract replaces its own code.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AttestedUpgrade {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
+    pub git_ref: String,
+    pub rekor_leaf_index: u64,
+}
 
 /// Contract errors. 1-16 are lock_core::Error with the same numbers (the verifier maps them).
 #[contracterror]
@@ -119,8 +129,8 @@ pub fn require_attested_upgrade(env: &Env, verifier: &Address, policy: &Policy, 
     let claims = VerifierClient::new(env, verifier).verify(policy, wasm_hash, bundle);
     require_newer(env, &claims.version, env.storage().instance().get(&LAST));
     env.storage().instance().set(&LAST, &claims.version);
-    env.deployer().update_current_contract_wasm(wasm_hash.clone());
-    env.events().publish((symbol_short!("pl_upgr"),), (wasm_hash.clone(), claims.git_ref.clone(), claims.leaf_index));
+    env.deployer().update_current_contract(ContractExecutable::Wasm(wasm_hash.clone()));
+    AttestedUpgrade { wasm_hash: wasm_hash.clone(), git_ref: claims.git_ref.clone(), rekor_leaf_index: claims.leaf_index }.publish(env);
     claims
 }
 
