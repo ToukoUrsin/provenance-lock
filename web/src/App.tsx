@@ -1,0 +1,290 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { act, check, getState, short, type State } from './api';
+
+const REPO_URL = 'https://github.com/ToukoUrsin/provenance-lock';
+
+type Attack = { kind: string; title: string; detail: (s: State | null) => string };
+const ATTACKS: Attack[] = [
+  { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
+  { kind: 'foreign', title: 'Borrow a real proof', detail: (s) => `A genuine GitHub attestation, from ${s?.foreign?.repo ?? 'another project'}.` },
+  { kind: 'downgrade', title: 'Roll back to v1.0.0', detail: () => 'A genuine older release, the kind with a known bug.' },
+  { kind: 'policy', title: 'Change the rules', detail: () => 'Point the lock at your own repository.' },
+];
+
+const NAMES: Record<string, string> = {
+  SubjectMismatch: 'No proof names this code',
+  WrongRepo: 'Proof is from the wrong repository',
+  Downgrade: 'Older than the installed release',
+};
+
+function hue(v: string) {
+  const minor = Number(v.split('.')[1] ?? 0);
+  return (150 + minor * 37) % 360;
+}
+
+function Fleet({ s, flip }: { s: State | null; flip: { from: string; to: string; at: number } | null }) {
+  const n = s?.members.length ?? 200;
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!flip) return;
+    let raf = 0;
+    const tick = () => {
+      setNow(performance.now());
+      if (performance.now() - flip.at < 2600) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [flip]);
+  return (
+    <div className="fleet" aria-label={`${n} contracts`}>
+      {Array.from({ length: n }, (_, i) => {
+        const col = i % 20;
+        const row = Math.floor(i / 20);
+        const delay = (col + row) * 55;
+        let v = s?.version ?? '';
+        if (flip) v = now - flip.at > delay ? flip.to : flip.from;
+        const id = s?.members[i];
+        const style = s ? { background: `hsl(${hue(v)} 45% 42%)` } : undefined;
+        return id ? (
+          <a key={i} className="cell" style={style} href={`${s!.explorer}/contract/${id}`} target="_blank" rel="noreferrer" title={`${id} · v${v}`} />
+        ) : (
+          <span key={i} className="cell ghost" />
+        );
+      })}
+    </div>
+  );
+}
+
+function Tx({ s, hash, label = 'Transaction' }: { s: State | null; hash?: string; label?: string }) {
+  if (!hash || !s) return null;
+  return (
+    <a className="tx" href={`${s.explorer}/tx/${hash}`} target="_blank" rel="noreferrer">
+      {label} {short(hash, 5)} ↗
+    </a>
+  );
+}
+
+function Result({ s, r }: { s: State | null; r: any }) {
+  if (r.error && !r.kind && !r.tag) return <div className="result bad"><b>Could not run</b><p>{r.error}</p></div>;
+  if (r.kind === 'policy')
+    return (
+      <div className="result wait">
+        <b>Waiting in public, then cancelled</b>
+        <p>The new rules could only apply after {s?.delayLedgers ?? 720} ledgers (about an hour) for everyone to see. The guardian cancelled them.</p>
+        <div className="links"><Tx s={s} hash={r.proposed?.tx} label="Proposed" /><Tx s={s} hash={r.cancelled?.tx} label="Cancelled" /></div>
+      </div>
+    );
+  if (r.skipped) return <div className="result"><b>Nothing to roll back to</b><p>{r.message}</p></div>;
+  if (r.kind)
+    return (
+      <div className="result bad">
+        <b>Refused on-chain</b>
+        <p>{r.why}</p>
+        <div className="links"><span className="code">Error #{r.code} {r.error}</span><Tx s={s} hash={r.tx} label="Failed transaction" /></div>
+      </div>
+    );
+  return null;
+}
+
+function Release({ s, r }: { s: State | null; r: any }) {
+  if (r.done) return <div className="result"><b>All releases are installed</b><p>{r.message}</p></div>;
+  const c = r.claims ?? {};
+  const steps = [
+    { k: 'Tagged', v: `${r.tag} in ${s?.demoRepo}`, href: `https://github.com/${s?.demoRepo}/releases/tag/${r.tag}` },
+    { k: 'Built by GitHub Actions', v: `commit ${short(c.commit ?? '', 4)} · ${c.runner ?? ''} runner`, href: `https://github.com/${s?.demoRepo}/commit/${c.commit}` },
+    { k: 'In the public log', v: r.rekor_index ? `Rekor entry ${r.rekor_index}` : 'Rekor', href: r.rekor_index ? `https://search.sigstore.dev/?logIndex=${r.rekor_index}` : undefined },
+    { k: 'Checked on-chain', v: `one transaction, ${s?.members.length ?? 200} contracts`, href: s ? `${s.explorer}/tx/${r.tx}` : undefined },
+  ];
+  return (
+    <ol className="chain">
+      {steps.map((x) => (
+        <li key={x.k}>
+          <span className="dot" />
+          <b>{x.k}</b>
+          {x.href ? <a href={x.href} target="_blank" rel="noreferrer">{x.v} ↗</a> : <span>{x.v}</span>}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Check() {
+  const [id, setId] = useState('');
+  const [netw, setNetw] = useState('mainnet');
+  const [r, setR] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!id.trim() || busy) return;
+    setBusy(true);
+    setR(null);
+    try {
+      setR(await check(id, netw));
+    } catch (err: any) {
+      setR({ error: err.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="check" onSubmit={go}>
+      <div className="row">
+        <input value={id} onChange={(e) => setId(e.target.value)} placeholder="Contract address, C…" aria-label="Contract address" spellCheck={false} />
+        <select value={netw} onChange={(e) => setNetw(e.target.value)} aria-label="Network">
+          <option value="mainnet">Mainnet</option>
+          <option value="testnet">Testnet</option>
+        </select>
+        <button disabled={busy || !id.trim()}>{busy ? 'Checking…' : 'Check'}</button>
+      </div>
+      {r && (
+        <div className={`result ${r.attestation ? 'good' : r.error ? 'bad' : ''}`}>
+          {r.error ? <><b>Could not check</b><p>{r.error}</p></>
+            : !r.found ? <><b>No such contract</b><p>Nothing at that address on {r.network}.</p></>
+            : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs a built-in executable ({r.kind}).</p></>
+            : r.attestation ? <><b>Built by GitHub Actions</b><p>{r.attestation.repo}, release {r.attestation.release}. It could sit behind a Provenance Lock today.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
+            : <><b>No public attestation found</b><p>We know {r.indexSize} attested Soroban builds; this wasm is not one of them.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
+        </div>
+      )}
+    </form>
+  );
+}
+
+export function App() {
+  const [s, setS] = useState<State | null>(null);
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState('');
+  const [result, setResult] = useState<any>(null);
+  const [rel, setRel] = useState<any>(null);
+  const [flip, setFlip] = useState<{ from: string; to: string; at: number } | null>(null);
+  const timer = useRef<number>(0);
+
+  const load = async () => {
+    try {
+      setS(await getState());
+      setErr('');
+    } catch (e: any) {
+      setErr(e.message);
+    }
+  };
+  useEffect(() => {
+    load();
+    timer.current = window.setInterval(load, 15000);
+    return () => clearInterval(timer.current);
+  }, []);
+
+  const run = async (kind: string) => {
+    if (busy) return;
+    setBusy(kind);
+    if (kind === 'release') setRel(null);
+    else setResult(null);
+    try {
+      const r = await act(kind);
+      if (kind === 'release') {
+        setRel(r);
+        if (r.ok && s) setFlip({ from: s.version, to: r.tag.replace(/^v/, ''), at: performance.now() });
+      } else setResult(r);
+      await load();
+    } catch (e: any) {
+      (kind === 'release' ? setRel : setResult)({ error: e.message });
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const nums = s?.numbers ?? {};
+  const facts = useMemo(
+    () => [
+      { n: nums.bundles?.verified && nums.bundles?.total ? `${nums.bundles.verified} of ${nums.bundles.total}` : '…', l: `real GitHub attestations from ${nums.bundles?.repos ?? '…'} Stellar projects verify on-chain` },
+      { n: nums.fuzz?.rejected ? nums.fuzz.rejected.toLocaleString('en-US') : '…', l: 'tampered copies tried, every one refused' },
+      { n: nums.cost?.limit_share_median ? `${nums.cost.limit_share_median}%` : '…', l: "of one transaction's compute budget per check (median)" },
+      { n: nums.census?.attested_live ?? '…', l: 'attested builds already running on mainnet' },
+    ],
+    [nums],
+  );
+
+  return (
+    <main>
+      <header className="top">
+        <span className="brand"><span className="mark" />Provenance Lock</span>
+        <nav><a href="#try">Try it</a><a href="#check">Check a contract</a><a href={REPO_URL} target="_blank" rel="noreferrer">Code</a></nav>
+      </header>
+
+      <section className="hero">
+        <h1>Steal the admin key.<br />Still can't change the code.</h1>
+        <p className="lede">
+          These {s?.members.length ?? 200} Stellar contracts share one piece of code. It only changes to a build that GitHub Actions made from a tagged release of one repository. The contract checks GitHub's proof itself.
+        </p>
+        <Fleet s={s} flip={flip} />
+        <p className="caption">
+          {s ? <>All {s.pointing} run <b>v{flip ? flip.to : s.version}</b> · live from Stellar testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet contract ↗</a></> : err ? `Testnet is slow to answer: ${err}` : 'Reading the fleet from Stellar testnet…'}
+        </p>
+      </section>
+
+      <section id="try" className="panel">
+        <h2>You have the admin key. Try.</h2>
+        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key.</p>
+        <div className="attacks">
+          {ATTACKS.map((a) => (
+            <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
+              <b>{busy === a.kind ? 'Sending…' : a.title}</b>
+              <span>{a.detail(s)}</span>
+            </button>
+          ))}
+        </div>
+        {result && <Result s={s} r={result} />}
+      </section>
+
+      <section className="panel">
+        <h2>The real way in</h2>
+        <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof and switches all {s?.members.length ?? 200} contracts in one transaction.</p>
+        <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
+          {busy === 'release' ? 'Installing…' : s?.next ? `Install ${s.next}` : 'All releases installed'}
+        </button>
+        {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
+      </section>
+
+      <section className="panel facts">
+        <h2>Measured</h2>
+        <div className="grid">
+          {facts.map((f) => (
+            <div key={f.l} className="fact"><b>{f.n}</b><span>{f.l}</span></div>
+          ))}
+        </div>
+        <p className="sub small">From numbers.json in the repository, produced by <a href={`${REPO_URL}#measured`} target="_blank" rel="noreferrer">make measure</a>.</p>
+      </section>
+
+      <section id="check" className="panel">
+        <h2>Check any contract</h2>
+        <p className="sub">Is the code behind a contract a build GitHub Actions can vouch for?</p>
+        <Check />
+      </section>
+
+      <section className="panel">
+        <h2>Lock your own contract</h2>
+        <p className="sub">One line in your upgrade function, after your admin check.</p>
+        <pre className="snippet">{`provenance_lock::require_attested_upgrade(&env, &verifier, &policy, &wasm_hash, &bundle);`}</pre>
+        <p className="sub small">Or own a CAP-85 fleet: every member follows one executable that changes only through this check. <a href={REPO_URL} target="_blank" rel="noreferrer">How it works ↗</a></p>
+      </section>
+
+      {s && s.log.length > 0 && (
+        <section className="panel">
+          <h2>Recent attempts</h2>
+          <ul className="log">
+            {s.log.map((l) => (
+              <li key={l.at + l.kind}>
+                <span>{new Date(l.at).toLocaleTimeString()}</span>
+                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : `${l.kind}: ${NAMES[l.error ?? ''] ?? l.error ?? 'refused'}`}</span>
+                <Tx s={s} hash={l.tx} label="tx" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <footer>
+        <span>Touko Ursin · MIT</span>
+        <span>Verifier {short(s?.verifier ?? '', 4)} · Fleet {short(s?.fleet ?? '', 4)}</span>
+      </footer>
+    </main>
+  );
+}

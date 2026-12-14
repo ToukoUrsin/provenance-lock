@@ -89,7 +89,7 @@ export function demo(net, admin, guardian, st, data) {
       const packed = await bundleFor(repo, asset.sha256);
       await ensureWasm(net, admin, asset.bytes);
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
-      return { ok: r.ok, tx: r.hash, explorer: r.explorer, tag: next.tag, wasm: asset.sha256, rekor_index: packed.leaf_index.toString(), claims: r.value };
+      return { ok: r.ok, tx: r.hash, explorer: r.explorer, tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value };
     },
     /** The admin key installs a laptop build, with the real attestation of the installed release. */
     async attackBackdoor() {

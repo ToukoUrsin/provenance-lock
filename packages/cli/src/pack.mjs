@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 
 /**
  * @typedef {{cert: Buffer, payload_type: string, payload: Buffer, sig: Buffer, body: Buffer,
- *   leaf_index: bigint, tree_size: bigint, proof: Buffer[], root: Buffer, checkpoint: string}} Packed
+ *   leaf_index: bigint, tree_size: bigint, proof: Buffer[], root: Buffer, checkpoint: string, log_index?: bigint}} Packed
+ * (log_index is Rekor's global entry number, for links; the contract does not take it.)
  */
 
 const b64 = (/** @type {string} */ s) => Buffer.from(s, 'base64');
@@ -39,6 +40,7 @@ export function pack(bundle) {
     proof: (ip.hashes ?? []).map(b64),
     root: b64(ip.rootHash),
     checkpoint: ip.checkpoint.envelope,
+    log_index: tlog.logIndex !== undefined ? BigInt(tlog.logIndex) : undefined,
   };
 }
 

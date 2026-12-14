@@ -137,6 +137,34 @@ export async function deploy(/** @type {Net} */ net, /** @type {Keypair} */ sign
   return { ...r, contractId: /** @type {string} */ (r.value) };
 }
 
+/**
+ * getLedgerEntries over plain JSON-RPC, returning raw XDR bytes (key and entry data). Used where
+ * a fixed offset is all we need, which avoids decoding whole entries.
+ * @param {Net} net @param {xdr.LedgerKey[]} keys
+ */
+export async function ledgerEntriesRaw(net, keys) {
+  const res = await fetch(net.server.serverURL.toString(), {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLedgerEntries', params: { keys: keys.map((k) => k.toXDR('base64')) } }),
+  });
+  const j = await res.json();
+  if (j.error) throw new Error(`getLedgerEntries: ${j.error.message}`);
+  return (j.result.entries ?? []).map((/** @type {any} */ e) => ({ key: Buffer.from(e.key, 'base64'), data: Buffer.from(e.xdr, 'base64') }));
+}
+
+/**
+ * The executable of a contract instance entry (raw LedgerEntryData of the instance key):
+ * type u32, ext u32, address type u32, contract id [32], key ScVal type u32, durability u32,
+ * value ScVal type u32, then ContractExecutable: 0 wasm (+ hash), 1 Stellar asset, 2 external ref.
+ */
+export function instanceExecutable(/** @type {Buffer} */ data) {
+  const kind = data.readUInt32BE(56);
+  if (kind === 0) return { kind: 'wasm', wasm: data.subarray(60, 92).toString('hex') };
+  if (kind === 1) return { kind: 'stellar-asset' };
+  return { kind: 'external-ref' };
+}
+
 /** Error(Contract, #N) code from a failed transaction or simulation, if any. */
 export function contractErrorCode(/** @type {any} */ x) {
   const s = typeof x === 'string' ? x : JSON.stringify(x?.simulation?.error ?? x?.message ?? x);

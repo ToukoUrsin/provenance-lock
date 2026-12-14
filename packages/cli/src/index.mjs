@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { xdr } from '@stellar/stellar-sdk';
 import { gh, attestations } from './github.mjs';
 import { pack, subjects } from './pack.mjs';
-import { submit, call, hashScVal, bundleScVal, uploadWasm } from './soroban.mjs';
+import { submit, call, hashScVal, bundleScVal, uploadWasm, ledgerEntriesRaw } from './soroban.mjs';
 
 export * from './pack.mjs';
 export * from './github.mjs';
@@ -39,8 +39,8 @@ export async function bundleFor(/** @type {string} */ repo, /** @type {string} *
 export async function ensureWasm(/** @type {import('./soroban.mjs').Net} */ net, /** @type {any} */ signer, /** @type {Buffer} */ wasm) {
   const hash = createHash('sha256').update(wasm).digest();
   const key = xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash }));
-  const got = await net.server.getLedgerEntries(key);
-  if (got.entries?.length) return { wasmHash: hash.toString('hex'), uploaded: false };
+  const got = await ledgerEntriesRaw(net, [key]);
+  if (got.length) return { wasmHash: hash.toString('hex'), uploaded: false };
   const r = await uploadWasm(net, signer, wasm);
   return { wasmHash: r.wasmHash, uploaded: true, tx: r.hash };
 }

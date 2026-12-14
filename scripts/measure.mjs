@@ -1,0 +1,60 @@
+#!/usr/bin/env node
+// @ts-check
+/**
+ * Writes numbers.json: every number the README, the site and the film show. Inputs:
+ *   target/lock-core-report.json  (cargo test --release -p lock-core --test real_bundles)
+ *   target/onchain-cost.json      (cargo test --release -p verifier --test onchain_cost)
+ *   fixtures/                     (scripts/fetch-bundles.mjs)
+ *   live: mainnet RPC (which attested wasms are deployed; the per-transaction instruction limit)
+ *   deploy/testnet.json           (the demo fleet)
+ */
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { xdr } from '@stellar/stellar-sdk';
+import { network, ledgerEntriesRaw } from './lib.mjs';
+
+const root = new URL('../', import.meta.url);
+const j = async (/** @type {string} */ p) => JSON.parse(await readFile(new URL(p, root), 'utf8'));
+
+const core = await j('target/lock-core-report.json');
+const cost = await j('target/onchain-cost.json');
+const fx = await j('fixtures/index.json');
+const st = await j('deploy/testnet.json');
+const main = network('mainnet');
+
+// Per-transaction instruction limit, read live from mainnet's network config.
+const cfgKey = xdr.LedgerKey.configSetting(new xdr.LedgerKeyConfigSetting({ configSettingId: xdr.ConfigSettingId.fromName('configSettingContractComputeV0') })).toXDR('base64');
+const cfgRes = await (await fetch(main.server.serverURL.toString(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'getLedgerEntries', params: { keys: [cfgKey] } }) })).json();
+// LedgerEntryData XDR: u32 type (8 = config setting), u32 setting id (1 = compute), i64 ledgerMaxInstructions, i64 txMaxInstructions, ...
+const cfgRaw = Buffer.from(cfgRes.result.entries[0].xdr, 'base64');
+if (cfgRaw.readUInt32BE(0) !== 8 || cfgRaw.readUInt32BE(4) !== 1) throw new Error('unexpected config entry');
+const txMaxInstructions = Number(cfgRaw.readBigInt64BE(16));
+
+// Which attested wasms are live contract code on mainnet.
+const byWasm = new Map();
+for (const n of await readdir(new URL('fixtures/bundles/', root))) {
+  const b = await j(`fixtures/bundles/${n}`);
+  if (!byWasm.has(b.wasm_sha256)) byWasm.set(b.wasm_sha256, { repo: b.repo, release: b.release, asset: b.asset });
+}
+const hashes = [...byWasm.keys()];
+const live = [];
+for (let i = 0; i < hashes.length; i += 100) {
+  const keys = hashes.slice(i, i + 100).map((h) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(h, 'hex') })));
+  // LedgerKey XDR for contract code: u32 type, then the 32-byte hash.
+  for (const e of await ledgerEntriesRaw(main, keys)) live.push(e.key.subarray(4, 36).toString('hex'));
+}
+const pct = (/** @type {number} */ x) => Math.round((x / txMaxInstructions) * 1000) / 10;
+
+const numbers = {
+  measured_at: new Date().toISOString(),
+  bundles: { total: core.bundles_total, verified: core.verified, repos: core.repos, skipped_no_rekor_proof: fx.skipped['bundle has no Rekor inclusion proof'] ?? 0, repos_searched: fx.repos_searched, fetched_at: fx.fetched_at },
+  rejects: { swapped_wasm: core.rejects_swapped, wrong_repo: core.rejects_wrong_repo, tag_rule_correct: core.tag_rule_correct },
+  fuzz: { cases: core.fuzz_cases, rejected: core.fuzz_rejected },
+  cost: {
+    wasm_bytes: cost.wasm_bytes, cpu_median: cost.cpu_instructions.median, cpu_p95: cost.cpu_instructions.p95, cpu_max: cost.cpu_instructions.max,
+    memory_bytes_max: cost.memory_bytes_max, tx_max_instructions: txMaxInstructions, limit_share_median: pct(cost.cpu_instructions.median), limit_share_max: pct(cost.cpu_instructions.max),
+  },
+  census: { attested_wasms: hashes.length, attested_live: live.length, live: live.map((h) => ({ wasm: h, ...byWasm.get(h) })) },
+  fleet: { network: 'testnet', contract: st.fleet, verifier: st.verifier, members: st.members.length, deployed_at: st.deployed_at },
+};
+await writeFile(new URL('numbers.json', root), JSON.stringify(numbers, null, 1) + '\n');
+console.log(JSON.stringify({ ...numbers, census: { ...numbers.census, live: numbers.census.live.length } }, null, 1));
