@@ -1,5 +1,5 @@
 {
- "measured_at": "2026-12-14T17:29:14.733Z",
+ "measured_at": "2026-12-14T18:43:42.823Z",
  "bundles": {
   "total": 374,
   "verified": 374,
@@ -35,6 +35,7 @@
  "census": {
   "attested_wasms": 203,
   "attested_live": 71,
+  "repos_live": 24,
   "live": [
    {
     "wasm": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
@@ -462,6 +463,15 @@
     "release": "v2.0_treasury_pkg1.0.0_cli22.8.1",
     "asset": "treasury_v1.0.0.wasm"
    }
+  ]
+ },
+ "story": {
+  "radiant_loss_usd_m": 50,
+  "first_contact": "September 2024",
+  "infected_developers": 3,
+  "sources": [
+   "https://cointelegraph.com/news/radiant-capital-north-korean-impersonated-ex-contractor-50-million-hack",
+   "https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/"
   ]
  },
  "fleet": {

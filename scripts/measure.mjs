@@ -54,7 +54,12 @@ const numbers = {
     wasm_bytes: cost.wasm_bytes, cpu_median: cost.cpu_instructions.median, cpu_p95: cost.cpu_instructions.p95, cpu_max: cost.cpu_instructions.max,
     memory_bytes_max: cost.memory_bytes_max, tx_max_instructions: txMaxInstructions, limit_share_median: pct(cost.cpu_instructions.median), limit_share_max: pct(cost.cpu_instructions.max),
   },
-  census: { attested_wasms: hashes.length, attested_live: live.length, live: live.map((h) => ({ wasm: h, ...byWasm.get(h) })) },
+  census: { attested_wasms: hashes.length, attested_live: live.length, repos_live: new Set(live.map((h) => byWasm.get(h).repo)).size, live: live.map((h) => ({ wasm: h, ...byWasm.get(h) })) },
+  // Public facts the film and README cite (not measured here; sources given).
+  story: {
+    radiant_loss_usd_m: 50, first_contact: 'September 2024', infected_developers: 3,
+    sources: ['https://cointelegraph.com/news/radiant-capital-north-korean-impersonated-ex-contractor-50-million-hack', 'https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/'],
+  },
   fleet: { network: 'testnet', contract: st.fleet, verifier: st.verifier, members: st.members.length, deployed_at: st.deployed_at },
 };
 await writeFile(new URL('numbers.json', root), JSON.stringify(numbers, null, 1) + '\n');
