@@ -314,6 +314,25 @@ export function App() {
         <p className="sub small">From numbers.json in the repository, produced by <a href={`${REPO_URL}#measured`} target="_blank" rel="noreferrer">make measure</a>.</p>
       </section>
 
+      {nums.census?.live?.length > 0 && (
+        <section className="panel">
+          <h2>Who can lock their upgrades today</h2>
+          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds run on Stellar mainnet. Adding Provenance Lock needs no change to their release process.</p>
+          <ul className="teams">
+            {Object.entries((nums.census.live as { repo: string }[]).reduce((m: Record<string, number>, l) => ((m[l.repo] = (m[l.repo] ?? 0) + 1), m), {}))
+              .sort((a, b) => b[1] - a[1])
+              .slice(0, 12)
+              .map(([repo, n]) => (
+                <li key={repo}>
+                  <a href={`https://github.com/${repo}`} target="_blank" rel="noreferrer">{repo}</a>
+                  <span>{n} live {n === 1 ? 'contract build' : 'contract builds'}</span>
+                </li>
+              ))}
+          </ul>
+          <p className="sub small">{nums.census.attested_live} attested builds live on mainnet across {new Set((nums.census.live as { repo: string }[]).map((l) => l.repo)).size} repositories, found by checking every attested release wasm ({nums.census.attested_wasms}) against mainnet contract code.</p>
+        </section>
+      )}
+
       <section className="panel">
         <h2>Verify any release</h2>
         <p className="sub">Your own input: any public GitHub release with a .wasm asset.</p>

@@ -1,0 +1,27 @@
+# Release workflow for a Soroban contract repository that a Provenance Lock policy accepts.
+# It uses the community workflow most attested Soroban releases already use
+# (stellar-expert/soroban-build-workflow): every tag v* is built, attested by GitHub
+# (Sigstore, public Rekor log) and published as a release asset.
+#
+# Policy for builds made this way:
+#   repo_id          = your repository's numeric id   (gh api repos/OWNER/REPO --jq .id)
+#   ref_prefix       = refs/tags/v
+#   workflow_prefix  = https://github.com/stellar-expert/soroban-build-workflow/.github/workflows/release.yml@
+#   runner_env       = github-hosted
+# Then: node packages/cli/bin/provenance-lock.mjs upgrade --contract C... --repo OWNER/REPO --tag vX.Y.Z --asset <name>.wasm
+name: release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  id-token: write
+  contents: write
+  attestations: write
+jobs:
+  release-contract:
+    uses: stellar-expert/soroban-build-workflow/.github/workflows/release.yml@main
+    with:
+      release_name: ${{ github.ref_name }}
+      release_description: "Contract release"
+    secrets:
+      release_token: ${{ secrets.GITHUB_TOKEN }}

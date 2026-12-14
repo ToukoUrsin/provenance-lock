@@ -42,6 +42,10 @@ The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/test
 
 Refusals are submitted on purpose (not just simulated), so each one is a failed transaction anyone can open on stellar.expert. "Verify any release" on the site runs the deployed verifier (as a simulation, no fee) on any public GitHub release you name.
 
+## Who it is for
+
+Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 71 builds that GitHub Actions attested already run on mainnet, from 24 repositories, so these teams could add the lock without touching their release process: [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity), [CometDEX/comet-contracts-v1](https://github.com/CometDEX/comet-contracts-v1) and 14 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
+
 ## Use it in your contract
 
 ```rust
