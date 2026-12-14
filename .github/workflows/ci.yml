@@ -1,0 +1,18 @@
+# Builds every contract and runs all tests (fleet logic, 374 real attestations, on-chain cost).
+# Self-hosted: this account cannot start GitHub-hosted runners (see README, limits).
+name: ci
+on:
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: self-hosted
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versions
+        run: rustc --version && stellar --version && node --version
+      - name: Install
+        run: npm ci --no-audit --no-fund
+      - name: Build and test
+        run: make test
+      - name: Web build
+        run: cd web && npx vite build

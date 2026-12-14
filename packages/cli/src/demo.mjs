@@ -23,6 +23,29 @@ function failingUpgradeData(/** @type {any} */ st) {
     .build();
 }
 
+/**
+ * Deploys a fresh fleet on release v1.0.0 with the same verifier, policy and members count (used
+ * when every demo release has been installed). Returns the updated state.
+ */
+export async function redeployFleet(/** @type {any} */ net, /** @type {any} */ admin, /** @type {any} */ st) {
+  const { deploy, addressScVal, u32ScVal } = await import('./soroban.mjs');
+  const { createHash } = await import('node:crypto');
+  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex') };
+  const fleet = await deploy(net, admin, st.wasm.fleet, [
+    addressScVal(st.admin), addressScVal(st.guardian), addressScVal(st.verifier), policyScVal(policy), hashScVal(st.wasm['v1.0.0']), u32ScVal(st.delay_ledgers),
+  ]);
+  const members = [];
+  const stamp = Date.now();
+  for (let i = 0; i < st.members.length; i += 20) {
+    const salts = [];
+    for (let k = i; k < Math.min(i + 20, st.members.length); k++) salts.push(hashScVal(createHash('sha256').update(`member-${stamp}-${k}`).digest('hex')));
+    const r = await submit(net, admin, call(fleet.contractId, 'deploy_members', xdr.ScVal.scvVec(salts)));
+    if (!r.ok) throw new Error(`deploy_members failed ${r.hash}`);
+    members.push(...r.value);
+  }
+  return { ...st, fleet: fleet.contractId, members, deployed_at: new Date().toISOString(), txs: { ...st.txs, deploy_fleet: fleet.hash } };
+}
+
 export const versionOf = (/** @type {any} */ v) => `${v.major}.${v.minor}.${v.patch}`;
 
 /** Release tags of the demo repo that carry vault.wasm, oldest first. */

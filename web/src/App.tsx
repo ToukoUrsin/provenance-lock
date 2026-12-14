@@ -240,6 +240,7 @@ export function App() {
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
           {busy === 'release' ? 'Installing…' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
+        {s?.resetting && <p className="sub small">Every demo release is installed. A fresh fleet of {s.members.length} contracts on v1.0.0 is being deployed (about two minutes).</p>}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
       </section>
 

@@ -10,12 +10,12 @@ import { createReadStream, existsSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
-import { demo, releases, versionOf } from '../packages/cli/src/demo.mjs';
+import { demo, releases, versionOf, redeployFleet } from '../packages/cli/src/demo.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 const DIST = new URL('./dist/', import.meta.url).pathname;
 const PORT = Number(process.env.PORT ?? 8080);
-const st = JSON.parse(await readFile(new URL('deploy/testnet.json', ROOT), 'utf8'));
+let st = JSON.parse(await readFile(new URL('deploy/testnet.json', ROOT), 'utf8'));
 const numbers = existsSync(new URL('numbers.json', ROOT).pathname) ? JSON.parse(await readFile(new URL('numbers.json', ROOT), 'utf8')) : {};
 const net = network('testnet');
 const mainnet = network('mainnet');
@@ -30,7 +30,23 @@ for (const n of (await readdir(new URL('fixtures/bundles/', ROOT))).sort()) {
 }
 
 const keys = { admin: process.env.ADMIN_SECRET, guardian: process.env.GUARDIAN_SECRET };
-const live = keys.admin && keys.guardian ? demo(net, Keypair.fromSecret(keys.admin), Keypair.fromSecret(keys.guardian), st, { foreign }) : null;
+const makeLive = () => (keys.admin && keys.guardian ? demo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st, { foreign }) : null);
+let live = makeLive();
+let resetting = false;
+
+/** When every release is installed, deploy a fresh fleet on v1.0.0 so the next visitor can ship again. */
+function resetWhenDone() {
+  if (resetting || !keys.admin) return;
+  resetting = true;
+  serial(async () => {
+    st = await redeployFleet(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), st);
+    live = makeLive();
+    stateCache.at = 0;
+    console.log('fresh fleet', st.fleet);
+  })
+    .catch((e) => console.error('reset failed', e))
+    .finally(() => (resetting = false));
+}
 
 // One signed transaction at a time (the admin account's sequence number), short per-IP cooldown.
 let chain = Promise.resolve();
@@ -82,7 +98,7 @@ async function state() {
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
     pending: pending ? { readyAt: pending.ready_at } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
-    canAct: !!live, numbers, log: log.slice(-12).reverse(),
+    canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };
   stateCache = { at: Date.now(), value };
   return value;
@@ -131,6 +147,7 @@ const server = http.createServer(async (req, res) => {
       if (Date.now() - (lastByIp.get(ip) ?? 0) < 6000) return send(res, 429, { error: 'One action every few seconds, please.' });
       lastByIp.set(ip, Date.now());
       const result = await serial(() => /** @type {any} */ (live)[fn]());
+      if (kind === 'release' && result.done) resetWhenDone();
       log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx, error: result.error ?? null, ok: !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);

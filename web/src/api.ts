@@ -19,6 +19,7 @@ export type State = {
   pending: { readyAt: number } | null;
   foreign: { repo: string; release: string } | null;
   canAct: boolean;
+  resetting?: boolean;
   numbers: Record<string, any>;
   log: { at: string; kind: string; tx?: string; error: string | null; ok: boolean; tag: string | null }[];
 };
