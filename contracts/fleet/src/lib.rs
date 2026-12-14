@@ -92,14 +92,18 @@ pub struct Fleet;
 
 #[contractimpl]
 impl Fleet {
-    pub fn __constructor(env: Env, admin: Address, guardian: Address, verifier: Address, policy: Policy, initial_wasm: BytesN<32>, delay_ledgers: u32) {
+    /// The fleet starts on `initial_wasm`, which must already pass the policy: every code the
+    /// fleet ever runs is an attested release.
+    pub fn __constructor(env: Env, admin: Address, guardian: Address, verifier: Address, policy: Policy, initial_wasm: BytesN<32>, bundle: Bundle, delay_ledgers: u32) {
+        let claims = VerifierClient::new(&env, &verifier).verify(&policy, &initial_wasm, &bundle);
+        require_newer(&env, &claims.version, None);
         let s = env.storage().instance();
         s.set(&Key::Admin, &admin);
         s.set(&Key::Guardian, &guardian);
         s.set(&Key::Verifier, &verifier);
         s.set(&Key::Policy, &policy);
         s.set(&Key::Delay, &delay_ledgers);
-        s.set(&Key::Version, &Version::NONE);
+        s.set(&Key::Version, &claims.version);
         s.set(&Key::Members, &0u32);
         s.set(&Key::Upgrades, &0u32);
         env.executable_refs().set(&tag(&env), &initial_wasm);

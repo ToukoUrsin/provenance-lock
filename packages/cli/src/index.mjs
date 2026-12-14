@@ -9,6 +9,7 @@ import { submit, call, hashScVal, bundleScVal, uploadWasm, ledgerEntriesRaw } fr
 export * from './pack.mjs';
 export * from './github.mjs';
 export * from './soroban.mjs';
+export * from './trust.mjs';
 
 /** A release asset's bytes, checked against GitHub's own digest. */
 export async function releaseAsset(/** @type {string} */ repo, /** @type {string} */ tag, name = 'vault.wasm') {

@@ -5,7 +5,7 @@ wasm:
 	stellar contract build
 
 test: wasm
-	cargo test --workspace
+	cargo test --release --workspace
 
 fixtures:
 	node scripts/fetch-bundles.mjs

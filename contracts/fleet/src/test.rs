@@ -27,6 +27,8 @@ fn policy(env: &Env, repo: &str) -> Policy {
         workflow_prefix: Bytes::new(env),
         runner_env: Bytes::new(env),
         rekor_key: BytesN::from_array(env, &[4u8; 65]),
+        ct_log_key: BytesN::from_array(env, &[4u8; 65]),
+        fulcio_key_hash: BytesN::from_array(env, &[0u8; 32]),
     }
 }
 
@@ -77,24 +79,30 @@ fn setup() -> T {
     let fake = env.register(FakeVerifier, ());
     let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
     let w2 = env.deployer().upload_contract_wasm(OTHER_WASM);
+    set_claims(&env, &fake, &w1, (0, 9, 0));
     let fleet_id = env.register(
         Fleet,
-        (Address::generate(&env), Address::generate(&env), fake.clone(), policy(&env, "1"), w1.clone(), 100u32),
+        (Address::generate(&env), Address::generate(&env), fake.clone(), policy(&env, "1"), w1.clone(), bundle(&env), 100u32),
     );
     let fleet = FleetClient::new(&env, &fleet_id);
     T { env, fleet, fake, w1, w2 }
 }
 
-fn allow(t: &T, hash: &BytesN<32>, v: (u32, u32, u32)) {
-    t.env.as_contract(&t.fake, || {
-        t.env.storage().instance().set(&symbol_short!("ok"), hash);
-        t.env.storage().instance().set(&symbol_short!("claims"), &claims(&t.env, v));
+fn set_claims(env: &Env, fake: &Address, hash: &BytesN<32>, v: (u32, u32, u32)) {
+    env.as_contract(fake, || {
+        env.storage().instance().set(&symbol_short!("ok"), hash);
+        env.storage().instance().set(&symbol_short!("claims"), &claims(env, v));
     });
+}
+
+fn allow(t: &T, hash: &BytesN<32>, v: (u32, u32, u32)) {
+    set_claims(&t.env, &t.fake, hash, v);
 }
 
 #[test]
 fn upgrade_moves_ref_and_version() {
     let t = setup();
+    assert_eq!(t.fleet.version(), Version { major: 0, minor: 9, patch: 0 });
     allow(&t, &t.w2.clone(), (1, 0, 0));
     t.fleet.upgrade(&t.w2, &bundle(&t.env));
     assert_eq!(t.fleet.current(), t.w2.clone());
@@ -156,7 +164,10 @@ fn upgrade_needs_the_admin() {
     let fake = env.register(FakeVerifier, ());
     let admin = Address::generate(&env);
     let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
-    let fleet_id = env.register(Fleet, (admin, Address::generate(&env), fake, policy(&env, "1"), w1, 10u32));
+    env.mock_all_auths();
+    set_claims(&env, &fake, &w1, (1, 0, 0));
+    let fleet_id = env.register(Fleet, (admin, Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32));
+    env.set_auths(&[]);
     let fleet = FleetClient::new(&env, &fleet_id);
     assert!(fleet.try_upgrade(&BytesN::from_array(&env, &[2; 32]), &bundle(&env)).is_err());
     assert!(fleet.try_propose_policy(&policy(&env, "2")).is_err());
@@ -180,4 +191,14 @@ fn members_run_the_shared_code_and_switch_together() {
         let n: u32 = t.env.invoke_contract(&m, &soroban_sdk::Symbol::new(&t.env, "increment"), Vec::new(&t.env));
         assert_eq!(n, 1);
     }
+}
+
+#[test]
+#[should_panic]
+fn an_unattested_first_release_cannot_start_a_fleet() {
+    let env = Env::default();
+    let fake = env.register(FakeVerifier, ());
+    let w1 = env.deployer().upload_contract_wasm(MEMBER_WASM);
+    set_claims(&env, &fake, &BytesN::from_array(&env, &[9; 32]), (1, 0, 0));
+    env.register(Fleet, (Address::generate(&env), Address::generate(&env), fake, policy(&env, "1"), w1, bundle(&env), 10u32));
 }

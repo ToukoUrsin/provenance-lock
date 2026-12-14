@@ -31,6 +31,45 @@ pub fn tlv(s: &[u8], i: usize) -> Option<(u8, usize, usize)> {
     Some((tag, j, end))
 }
 
+/// DER tag + length header followed by `content`.
+pub fn encode_tlv(tag: u8, content: &[u8]) -> Vec<u8> {
+    let n = content.len();
+    let mut out = Vec::with_capacity(n + 5);
+    out.push(tag);
+    if n < 0x80 {
+        out.push(n as u8);
+    } else if n < 0x100 {
+        out.extend_from_slice(&[0x81, n as u8]);
+    } else if n < 0x10000 {
+        out.extend_from_slice(&[0x82, (n >> 8) as u8, n as u8]);
+    } else {
+        out.extend_from_slice(&[0x83, (n >> 16) as u8, (n >> 8) as u8, n as u8]);
+    }
+    out.extend_from_slice(content);
+    out
+}
+
+/// The precertificate TBSCertificate the CT log signed: the leaf's TBS without the SCT
+/// extension (RFC 6962 section 3.2), re-encoded.
+pub fn precert_tbs(der: &[u8], leaf: &Leaf) -> Option<Vec<u8>> {
+    let (es, ee) = leaf.sct_ext?;
+    let (ws, we) = leaf.exts_wrapper;
+    let (wv, _) = expect(der, ws, 0xA3)?;
+    let (xs, xe) = expect(der, wv, 0x30)?;
+    // extensions content without the SCT extension
+    let mut exts = Vec::with_capacity(xe - xs);
+    exts.extend_from_slice(&der[xs..es]);
+    exts.extend_from_slice(&der[ee..xe]);
+    let wrapper = encode_tlv(0xA3, &encode_tlv(0x30, &exts));
+    let (tbs_start, tbs_end) = leaf.tbs;
+    let (_, tv, _) = tlv(der, tbs_start)?;
+    let mut content = Vec::with_capacity(tbs_end - tv);
+    content.extend_from_slice(&der[tv..ws]);
+    content.extend_from_slice(&wrapper);
+    content.extend_from_slice(&der[we..tbs_end]);
+    Some(encode_tlv(0x30, &content))
+}
+
 fn expect(s: &[u8], i: usize, tag: u8) -> Option<(usize, usize)> {
     let (t, a, b) = tlv(s, i)?;
     if t == tag {
@@ -45,10 +84,20 @@ const OID_P256: &[u8] = &[0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
 /// 1.3.6.1.4.1.57264.1 (Sigstore Fulcio extensions); the next byte is the extension number.
 const OID_FULCIO: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0x83, 0xBF, 0x30, 0x01];
 
+/// 1.3.6.1.4.1.11129.2.4.2: embedded Certificate Transparency SCT list.
+const OID_SCT_LIST: &[u8] = &[0x2B, 0x06, 0x01, 0x04, 0x01, 0xD6, 0x79, 0x02, 0x04, 0x02];
+
 /// What Provenance Lock reads from the leaf certificate.
 #[derive(Debug, Clone)]
 pub struct Leaf {
     pub public_key: [u8; 65],
+    /// Byte ranges needed to rebuild the precertificate TBS for SCT verification:
+    /// the TBSCertificate TLV, the [3] extensions wrapper TLV, the SCT extension TLV.
+    pub tbs: (usize, usize),
+    pub exts_wrapper: (usize, usize),
+    pub sct_ext: Option<(usize, usize)>,
+    /// The TLS-encoded SignedCertificateTimestampList.
+    pub sct_list: Vec<u8>,
     /// 1.8 OIDC issuer (1.1 in older certificates).
     pub issuer: Vec<u8>,
     /// 1.9 build signer URI: the workflow file and ref that ran.
@@ -84,6 +133,7 @@ pub fn parse_leaf(der: &[u8]) -> Option<Leaf> {
         return None;
     }
     let (ts, te) = expect(der, cs, 0x30)?;
+    let tbs_tlv = (cs, te);
     let mut j = ts;
     if der.get(j) == Some(&0xA0) {
         j = tlv(der, j)?.2; // version
@@ -107,6 +157,10 @@ pub fn parse_leaf(der: &[u8]) -> Option<Leaf> {
     }
     let mut leaf = Leaf {
         public_key: [0u8; 65],
+        tbs: tbs_tlv,
+        exts_wrapper: (0, 0),
+        sct_ext: None,
+        sct_list: Vec::new(),
         issuer: Vec::new(),
         workflow: Vec::new(),
         runner: Vec::new(),
@@ -118,14 +172,20 @@ pub fn parse_leaf(der: &[u8]) -> Option<Leaf> {
     leaf.public_key.copy_from_slice(&der[bs + 1..be]);
     let mut issuer_v1: Option<Vec<u8>> = None;
     while j < te {
+        let start = j;
         let (t, a, b) = tlv(der, j)?;
         j = b;
         if t != 0xA3 {
             continue;
         }
+        leaf.exts_wrapper = (start, b);
         let (ss, se) = expect(der, a, 0x30)?;
+        if se != b {
+            return None;
+        }
         let mut k = ss;
         while k < se {
+            let ext_start = k;
             let (es, ee) = expect(der, k, 0x30)?;
             k = ee;
             let (os, oe) = expect(der, es, 0x06)?;
@@ -135,6 +195,16 @@ pub fn parse_leaf(der: &[u8]) -> Option<Leaf> {
             }
             let (vs, ve) = expect(der, v, 0x04)?;
             let oid = &der[os..oe];
+            if oid == OID_SCT_LIST {
+                // OCTET STRING { OCTET STRING { TLS SignedCertificateTimestampList } }
+                let (is, ie) = expect(der, vs, 0x04)?;
+                if ie != ve {
+                    return None;
+                }
+                leaf.sct_ext = Some((ext_start, ee));
+                leaf.sct_list = der[is..ie].to_vec();
+                continue;
+            }
             if oid.len() != OID_FULCIO.len() + 1 || &oid[..OID_FULCIO.len()] != OID_FULCIO {
                 continue;
             }

@@ -12,7 +12,7 @@ const foreign = JSON.parse(await readFile(new URL(`fixtures/bundles/${process.ar
 const d = demo(network('testnet'), Keypair.fromSecret(keys.admin), Keypair.fromSecret(keys.guardian), st, { foreign });
 const which = process.argv[3] ?? 'all';
 const out = {};
-for (const k of ['attackBackdoor', 'attackForeign', 'attackDowngrade', 'attackPolicy']) {
+for (const k of ['attackBackdoor', 'attackForge', 'attackForeign', 'attackDowngrade', 'attackPolicy']) {
   if (which !== 'all' && which !== k) continue;
   out[k] = await d[k]();
 }

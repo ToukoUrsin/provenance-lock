@@ -68,6 +68,7 @@ h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.025em; margin: 0 0 
 .sub.small { font-size: 14px; margin-top: 16px; }
 
 .attacks { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+.attacks .attack:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .attack {
   text-align: left; padding: 18px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--card);
   font: inherit; color: inherit; cursor: pointer; display: grid; gap: 4px; transition: border-color .15s, transform .15s, box-shadow .15s;
@@ -114,7 +115,7 @@ h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.025em; margin: 0 0 
 .check button { font: inherit; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 0; background: var(--ink); color: #fff; cursor: pointer; }
 .check button:disabled { opacity: .5; cursor: default; }
 
-.snippet { font-family: var(--mono); font-size: 14px; background: #1b1d1f; color: #e8e6df; padding: 18px 20px; border-radius: 12px; overflow-x: auto; margin: 0; }
+.snippet { font-family: var(--mono); font-size: 14px; background: #1b1d1f; color: #e8e6df; padding: 18px 20px; border-radius: 12px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .log { list-style: none; padding: 0; margin: 0; font-size: 15px; }
 .log li { display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
@@ -125,12 +126,12 @@ footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wr
 @media (max-width: 720px) {
   main { padding: 0 16px 40px; }
   .top nav { gap: 14px; font-size: 14px; }
-  .top nav a:first-child { display: none; }
   .hero { padding-top: 20px; }
   .fleet { gap: 3px; padding: 10px; }
   .attacks, .chain, .facts .grid { grid-template-columns: 1fr 1fr; }
   .check .row { flex-wrap: wrap; }
   .check input { flex-basis: 100%; }
+  .check button { flex: 1; }
   .log li { grid-template-columns: 1fr auto; }
   .log li span:first-child { display: none; }
 }

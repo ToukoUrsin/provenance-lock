@@ -58,6 +58,9 @@ pub enum Error {
     WrongPredicate = 15,
     /// The ref is not a release tag of the form refs/tags/vMAJOR.MINOR.PATCH.
     NotATag = 16,
+    /// No valid Certificate Transparency timestamp shows Fulcio issued the certificate
+    /// (for example a self-signed certificate that copies GitHub's fields).
+    NotFromFulcio = 17,
 }
 
 pub(crate) fn hex_lower(data: &[u8]) -> alloc::vec::Vec<u8> {

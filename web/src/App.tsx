@@ -6,6 +6,7 @@ const REPO_URL = 'https://github.com/ToukoUrsin/provenance-lock';
 type Attack = { kind: string; title: string; detail: (s: State | null) => string };
 const ATTACKS: Attack[] = [
   { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
+  { kind: 'forge', title: "Forge GitHub's certificate", detail: () => 'A look-alike certificate: your own key, every GitHub field copied.' },
   { kind: 'foreign', title: 'Borrow a real proof', detail: (s) => `A genuine GitHub attestation, from ${s?.foreign?.repo ?? 'another project'}.` },
   { kind: 'downgrade', title: 'Roll back to v1.0.0', detail: () => 'A genuine older release, the kind with a known bug.' },
   { kind: 'policy', title: 'Change the rules', detail: () => 'Point the lock at your own repository.' },
@@ -15,6 +16,7 @@ const NAMES: Record<string, string> = {
   SubjectMismatch: 'No proof names this code',
   WrongRepo: 'Proof is from the wrong repository',
   Downgrade: 'Older than the installed release',
+  NotFromFulcio: 'Certificate not issued by Fulcio',
 };
 
 
@@ -69,7 +71,7 @@ function Result({ s, r }: { s: State | null; r: any }) {
     return (
       <div className="result wait">
         <b>Waiting in public, then cancelled</b>
-        <p>The new rules could only apply after {s?.delayLedgers ?? 720} ledgers (about an hour) for everyone to see. The guardian cancelled them.</p>
+        <p>The new rules could only apply after {s?.delayLedgers ?? 17280} ledgers (about a day), visible to everyone. The guardian cancelled them. (In this demo the server holds the guardian key too; in real use it is a different person or multisig.)</p>
         <div className="links"><Tx s={s} hash={r.proposed?.tx} label="Proposed" /><Tx s={s} hash={r.cancelled?.tx} label="Cancelled" /></div>
       </div>
     );
@@ -79,7 +81,7 @@ function Result({ s, r }: { s: State | null; r: any }) {
       <div className="result bad">
         <b>Refused on-chain</b>
         <p>{r.why}</p>
-        <div className="links"><span className="code">Error #{r.code} {r.error}</span><Tx s={s} hash={r.tx} label="Failed transaction" /></div>
+        <div className="links"><span className="code">{r.code === 'Crypto' ? 'Error(Crypto): failed secp256r1 verification' : `Error #${r.code} ${r.error}`}</span><Tx s={s} hash={r.tx} label="Failed transaction" /></div>
       </div>
     );
   return null;
@@ -104,6 +106,45 @@ function Release({ s, r }: { s: State | null; r: any }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+function VerifyRelease() {
+  const [repo, setRepo] = useState('reflector-network/reflector-contract');
+  const [tag, setTag] = useState('v7.1.0_reflector-pulse-contract_cli28.1.0');
+  const [r, setR] = useState<any>(null);
+  const [busy, setBusy] = useState(false);
+  const go = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (busy || !repo.trim() || !tag.trim()) return;
+    setBusy(true);
+    setR(null);
+    try {
+      const res = await fetch(`/api/verify?repo=${encodeURIComponent(repo.trim())}&tag=${encodeURIComponent(tag.trim())}`);
+      const j = await res.json();
+      setR(res.ok ? j : { error: j.error ?? res.statusText, failed: true });
+    } catch (err: any) {
+      setR({ error: err.message, failed: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="check" onSubmit={go}>
+      <div className="row">
+        <input value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="owner/repository" aria-label="GitHub repository" spellCheck={false} />
+        <input value={tag} onChange={(e) => setTag(e.target.value)} placeholder="release tag" aria-label="Release tag" spellCheck={false} />
+        <button disabled={busy || !repo.trim() || !tag.trim()}>{busy ? 'Verifying…' : 'Verify'}</button>
+      </div>
+      {r && (
+        <div className={`result ${r.ok ? 'good' : 'bad'}`}>
+          {r.failed ? <><b>Could not verify</b><p>{r.error}</p></>
+            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p><div className="links"><span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
+            : <><b>Refused</b><p>{r.why}</p><span className="code">{r.asset} · {r.error}</span></>}
+        </div>
+      )}
+      <p className="sub small">Runs the deployed verifier contract (a simulation: no transaction, no fee) against any public release's attestation, with a policy pinned to that repository.</p>
+    </form>
   );
 }
 
@@ -139,7 +180,8 @@ function Check() {
         <div className={`result ${r.attestation ? 'good' : r.error ? 'bad' : ''}`}>
           {r.error ? <><b>Could not check</b><p>{r.error}</p></>
             : !r.found ? <><b>No such contract</b><p>Nothing at that address on {r.network}.</p></>
-            : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs a built-in executable ({r.kind}).</p></>
+            : r.kind === 'fleet-member' ? <><b>Demo fleet member</b><p>Runs the fleet's shared code: {r.attestation.repo} {r.attestation.release}, built by GitHub Actions.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
+            : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs {r.kind === 'external-ref' ? "another contract's shared code (CAP-85)" : 'a built-in executable'}.</p></>
             : r.attestation ? <><b>Built by GitHub Actions</b><p>{r.attestation.repo}, release {r.attestation.release}. It could sit behind a Provenance Lock today.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
             : <><b>No public attestation found</b><p>We know {r.indexSize} attested Soroban builds; this wasm is not one of them.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
         </div>
@@ -230,7 +272,7 @@ export function App() {
               <span className="pill">Running {s.installed.tag}</span>
               <span>built by GitHub Actions from <a href={`https://github.com/${s.demoRepo}`} target="_blank" rel="noreferrer">{s.demoRepo}</a></span>
               {s.installed.commit && <a className="code" href={`https://github.com/${s.demoRepo}/commit/${s.installed.commit}`} target="_blank" rel="noreferrer">commit {s.installed.commit.slice(0, 7)}</a>}
-              <span className="muted">· all {s.pointing} contracts · live on testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet ↗</a></span>
+              <span className="muted">All {s.pointing} contracts, live on testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet ↗</a></span>
             </>
           ) : (
             <span className="muted">{err ? `Testnet is slow to answer: ${err}` : 'Reading the fleet from Stellar testnet…'}</span>
@@ -240,7 +282,7 @@ export function App() {
 
       <section id="try" className="panel">
         <h2>You have the admin key. Try.</h2>
-        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key.</p>
+        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key. The fleet must refuse all five.</p>
         <div className="attacks">
           {ATTACKS.map((a) => (
             <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
@@ -272,6 +314,12 @@ export function App() {
         <p className="sub small">From numbers.json in the repository, produced by <a href={`${REPO_URL}#measured`} target="_blank" rel="noreferrer">make measure</a>.</p>
       </section>
 
+      <section className="panel">
+        <h2>Verify any release</h2>
+        <p className="sub">Your own input: any public GitHub release with a .wasm asset.</p>
+        <VerifyRelease />
+      </section>
+
       <section id="check" className="panel">
         <h2>Check any contract</h2>
         <p className="sub">Is the code behind a contract a build GitHub Actions can vouch for?</p>
@@ -292,7 +340,7 @@ export function App() {
             {s.log.map((l) => (
               <li key={l.at + l.kind}>
                 <span>{new Date(l.at).toLocaleTimeString()}</span>
-                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : `${l.kind}: ${NAMES[l.error ?? ''] ?? l.error ?? 'refused'}`}</span>
+                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : `Refused: ${NAMES[l.error ?? ''] ?? l.error ?? l.kind}`}</span>
                 <Tx s={s} hash={l.tx} label="tx" />
               </li>
             ))}

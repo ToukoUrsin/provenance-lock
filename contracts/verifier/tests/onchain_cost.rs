@@ -36,8 +36,11 @@ fn h32(env: &Env, s: &str) -> BytesN<32> {
 
 #[test]
 fn verify_cost_on_real_bundles() {
-    let rekor: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join("fixtures/rekor.json")).unwrap()).unwrap();
-    let key: [u8; 65] = hex::decode(rekor["sec1_hex"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let trust: serde_json::Value = serde_json::from_str(&fs::read_to_string(root().join("fixtures/trust.json")).unwrap()).unwrap();
+    let hx = |k: &str| hex::decode(trust[k].as_str().unwrap()).unwrap();
+    let key: [u8; 65] = hx("rekor_key_hex").try_into().unwrap();
+    let ct: [u8; 65] = hx("ct_log_key_hex").try_into().unwrap();
+    let fk: [u8; 32] = hx("fulcio_key_hash_hex").try_into().unwrap();
     let mut files: std::vec::Vec<_> = fs::read_dir(root().join("fixtures/bundles")).unwrap().map(|e| e.unwrap().path()).collect();
     files.sort();
     let (mut cpu, mut mem) = (vec![], vec![]);
@@ -71,6 +74,8 @@ fn verify_cost_on_real_bundles() {
             workflow_prefix: Bytes::new(&env),
             runner_env: Bytes::new(&env),
             rekor_key: BytesN::from_array(&env, &key),
+            ct_log_key: BytesN::from_array(&env, &ct),
+            fulcio_key_hash: BytesN::from_array(&env, &fk),
         };
         let wasm = h32(&env, j["wasm_sha256"].as_str().unwrap());
         env.cost_estimate().budget().reset_unlimited();

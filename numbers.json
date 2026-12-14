@@ -1,5 +1,5 @@
 {
- "measured_at": "2026-12-14T16:48:30.622Z",
+ "measured_at": "2026-12-14T17:29:14.733Z",
  "bundles": {
   "total": 374,
   "verified": 374,
@@ -17,15 +17,20 @@
   "cases": 47119,
   "rejected": 47119
  },
+ "forged": {
+  "attacker_key": 374,
+  "rewritten_claims": 374,
+  "of": 374
+ },
  "cost": {
-  "wasm_bytes": 20109,
-  "cpu_median": 45414479,
-  "cpu_p95": 47190470,
-  "cpu_max": 48673123,
-  "memory_bytes_max": 1303073,
+  "wasm_bytes": 22030,
+  "cpu_median": 48904851,
+  "cpu_p95": 50714192,
+  "cpu_max": 52242403,
+  "memory_bytes_max": 1312603,
   "tx_max_instructions": 400000000,
-  "limit_share_median": 11.4,
-  "limit_share_max": 12.2
+  "limit_share_median": 12.2,
+  "limit_share_max": 13.1
  },
  "census": {
   "attested_wasms": 203,
@@ -461,9 +466,9 @@
  },
  "fleet": {
   "network": "testnet",
-  "contract": "CBRQRHW6GNWMEOGSUXXNDYYNASBCTWBC52NQQJHIIICWZQOAIVZYO2Q3",
-  "verifier": "CB4VETZGC25CVSKI43XSVWGFEPHDHRRVLMN2YH3FEDV43RHOYZ2RNTIB",
+  "contract": "CCDIY6E3G3HM3HDMBWVBQUZUBURT6V475XR2NYXFEYSWFSSEJOTYHDLR",
+  "verifier": "CDNX7FIXJQCJZM42KEBWS3AIORWMNWV2SP77NJXAL7AVSN65PB6HXW5I",
   "members": 200,
-  "deployed_at": "2026-12-14T16:37:24.593Z"
+  "deployed_at": "2026-12-14T17:28:14.793Z"
  }
 }

@@ -13,6 +13,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { gh, attestations } from '../packages/cli/src/github.mjs';
 import { pack, packedToJson, subjects, rekorKeyFromPem } from '../packages/cli/src/pack.mjs';
+import { trustRoots } from '../packages/cli/src/trust.mjs';
 
 const OUT = new URL('../fixtures/', import.meta.url);
 const mi = process.argv.indexOf('--max-repos');
@@ -40,6 +41,8 @@ async function main() {
   await mkdir(new URL('bundles/', OUT), { recursive: true });
   const rekorPem = await (await fetch('https://rekor.sigstore.dev/api/v1/log/publicKey')).text();
   await writeFile(new URL('rekor.json', OUT), JSON.stringify({ source: 'https://rekor.sigstore.dev/api/v1/log/publicKey', pem: rekorPem, sec1_hex: rekorKeyFromPem(rekorPem).toString('hex') }, null, 1));
+  const t = await trustRoots();
+  await writeFile(new URL('trust.json', OUT), JSON.stringify({ source: t.source, rekor_key_hex: t.rekorKey.toString('hex'), ct_log_key_hex: t.ctLogKey.toString('hex'), fulcio_key_hash_hex: t.fulcioKeyHash.toString('hex') }, null, 1));
   const repos = await searchRepos();
   const stats = { fetched_at: new Date().toISOString(), repos_searched: repos.length, wasm_assets: 0, assets_with_digest: 0, attested_assets: 0, bundles: 0, packed: 0, skipped: /** @type {Record<string, number>} */ ({}), repos_with_bundles: 0 };
   const files = [];

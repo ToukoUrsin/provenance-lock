@@ -12,7 +12,7 @@ import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import {
   network, friendbot, Keypair, ensureWasm, deploy, submit, call, policyScVal, addressScVal, hashScVal, u32ScVal,
-  releaseAsset, repoId, rekorKeyFromPem, xdrVec,
+  releaseAsset, bundleFor, bundleScVal, repoId, trustRoots, xdrVec,
 } from './lib.mjs';
 
 const arg = (/** @type {string} */ k, /** @type {number} */ d) => {
@@ -20,7 +20,7 @@ const arg = (/** @type {string} */ k, /** @type {number} */ d) => {
   return i > 0 ? Number(process.argv[i + 1]) : d;
 };
 const MEMBERS = arg('--members', 200);
-const DELAY = arg('--delay', 720);
+const DELAY = arg('--delay', 17280); // about a day of ledgers
 const BATCH = 20;
 const REPO = process.env.DEMO_REPO ?? 'ToukoUrsin/lock-demo-vault';
 const root = new URL('../', import.meta.url);
@@ -38,14 +38,16 @@ async function main() {
   await friendbot(net, admin.publicKey());
   await friendbot(net, guardian.publicKey());
 
-  const rekor = rekorKeyFromPem(await (await fetch('https://rekor.sigstore.dev/api/v1/log/publicKey')).text());
+  const trust = await trustRoots();
   const demoRepoId = await repoId(REPO);
   const policy = {
     repoId: demoRepoId,
     refPrefix: 'refs/tags/v',
     workflowPrefix: `https://github.com/${REPO}/.github/workflows/release.yml@refs/tags/v`,
     runnerEnv: '',
-    rekorKey: rekor,
+    rekorKey: trust.rekorKey,
+    ctLogKey: trust.ctLogKey,
+    fulcioKeyHash: trust.fulcioKeyHash,
   };
   const v1 = await releaseAsset(REPO, 'v1.0.0');
   const txs = {};
@@ -63,7 +65,7 @@ async function main() {
   txs.deploy_verifier = verifier.hash;
   const fleet = await deploy(net, admin, fleetHash, [
     addressScVal(admin.publicKey()), addressScVal(guardian.publicKey()), addressScVal(verifier.contractId),
-    policyScVal(policy), hashScVal(v1Hash), u32ScVal(DELAY),
+    policyScVal(policy), hashScVal(v1Hash), bundleScVal(await bundleFor(REPO, v1.sha256)), u32ScVal(DELAY),
   ]);
   txs.deploy_fleet = fleet.hash;
 
@@ -81,7 +83,7 @@ async function main() {
   const state = {
     network: 'testnet', deployed_at: new Date().toISOString(), demo_repo: REPO, demo_repo_id: demoRepoId,
     admin: admin.publicKey(), guardian: guardian.publicKey(), verifier: verifier.contractId, fleet: fleet.contractId,
-    policy: { ...policy, rekorKey: rekor.toString('hex') }, delay_ledgers: DELAY,
+    policy: { ...policy, rekorKey: trust.rekorKey.toString('hex'), ctLogKey: trust.ctLogKey.toString('hex'), fulcioKeyHash: trust.fulcioKeyHash.toString('hex') }, delay_ledgers: DELAY,
     wasm: { verifier: verifierHash, fleet: fleetHash, backdoor: backdoorHash, 'v1.0.0': v1Hash },
     txs, member_txs: memberTxs, members,
   };

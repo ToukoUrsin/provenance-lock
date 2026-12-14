@@ -1,0 +1,6 @@
+{
+ "source": "https://raw.githubusercontent.com/sigstore/root-signing/main/targets/trusted_root.json",
+ "rekor_key_hex": "04d86d98fb6b5a6dd4d5e41706881231d1af5f005c2b9016e62d21ad92ce0bdea5fac98634cee7c19e10bc52bfe2cb9e468563fff40fdb6362e10b7d0cf7e458b7",
+ "ct_log_key_hex": "0488f4a5162d029854df123094a85f47b8211c61734a01a61a948266059f32c9eccf8d3aa1c6b281a4c9daa1c56d2c9048d5e337b979d0cd018025d27882cf45cb",
+ "fulcio_key_hash_hex": "c355ee53d69e68aade04e5c6cc202cfac11fbcaa67e9a2ba7a64ced2aec8ccd0"
+}

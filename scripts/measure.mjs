@@ -49,6 +49,7 @@ const numbers = {
   bundles: { total: core.bundles_total, verified: core.verified, repos: core.repos, skipped_no_rekor_proof: fx.skipped['bundle has no Rekor inclusion proof'] ?? 0, repos_searched: fx.repos_searched, fetched_at: fx.fetched_at },
   rejects: { swapped_wasm: core.rejects_swapped, wrong_repo: core.rejects_wrong_repo, tag_rule_correct: core.tag_rule_correct },
   fuzz: { cases: core.fuzz_cases, rejected: core.fuzz_rejected },
+  forged: { attacker_key: core.forged_key_rejected, rewritten_claims: core.forged_claims_rejected, of: core.bundles_total },
   cost: {
     wasm_bytes: cost.wasm_bytes, cpu_median: cost.cpu_instructions.median, cpu_p95: cost.cpu_instructions.p95, cpu_max: cost.cpu_instructions.max,
     memory_bytes_max: cost.memory_bytes_max, tx_max_instructions: txMaxInstructions, limit_share_median: pct(cost.cpu_instructions.median), limit_share_max: pct(cost.cpu_instructions.max),

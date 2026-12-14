@@ -19,9 +19,11 @@ export function network(name = 'testnet') {
 
 /** @typedef {ReturnType<typeof network>} Net */
 
+/** Funds a testnet account through Friendbot unless it already exists. */
 export async function friendbot(/** @type {Net} */ net, /** @type {string} */ addr) {
+  if (await net.server.getAccount(addr).then(() => true, () => false)) return;
   const r = await fetch(`${net.friendbot}?addr=${addr}`);
-  if (!r.ok && !(await r.text()).includes('createAccountAlreadyExist')) throw new Error(`friendbot ${r.status}`);
+  if (!r.ok) throw new Error(`friendbot ${r.status}: ${(await r.text()).slice(0, 200)}`);
 }
 
 const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
@@ -36,7 +38,7 @@ function struct(/** @type {Record<string, xdr.ScVal>} */ fields) {
 }
 
 /**
- * @param {{issuer?: string, repoId: string, refPrefix?: string, workflowPrefix?: string, runnerEnv?: string, rekorKey: Buffer}} p
+ * @param {{issuer?: string, repoId: string, refPrefix?: string, workflowPrefix?: string, runnerEnv?: string, rekorKey: Buffer, ctLogKey: Buffer, fulcioKeyHash: Buffer}} p
  */
 export function policyScVal(p) {
   return struct({
@@ -46,6 +48,8 @@ export function policyScVal(p) {
     workflow_prefix: bytes(Buffer.from(p.workflowPrefix ?? '')),
     runner_env: bytes(Buffer.from(p.runnerEnv ?? '')),
     rekor_key: bytes(p.rekorKey),
+    ct_log_key: bytes(p.ctLogKey),
+    fulcio_key_hash: bytes(p.fulcioKeyHash),
   });
 }
 
@@ -175,5 +179,5 @@ export function contractErrorCode(/** @type {any} */ x) {
 export const ERRORS = {
   1: 'BadCert', 2: 'WrongIssuer', 3: 'WrongRepo', 4: 'WrongRef', 5: 'SubjectMismatch', 6: 'BadSignature', 7: 'BodyMismatch',
   8: 'NotInLog', 9: 'BadCheckpoint', 10: 'Downgrade', 11: 'WrongWorkflow', 12: 'WrongRunner', 13: 'BadStatement', 14: 'BadBundle',
-  15: 'WrongPredicate', 16: 'NotATag', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending',
+  15: 'WrongPredicate', 16: 'NotATag', 17: 'NotFromFulcio', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending',
 };

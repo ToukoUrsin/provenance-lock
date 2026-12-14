@@ -17,6 +17,10 @@ pub struct Policy<'a> {
     pub runner_env: &'a [u8],
     /// Rekor's P-256 public key (SEC1 uncompressed).
     pub rekor_key: &'a [u8; 65],
+    /// The Certificate Transparency log Fulcio submits to (ctfe.sigstore.dev), P-256.
+    pub ct_log_key: &'a [u8; 65],
+    /// SHA-256 of the Fulcio intermediate's SubjectPublicKeyInfo (the leaf's issuer).
+    pub fulcio_key_hash: &'a [u8; 32],
 }
 
 /// One attestation in the shape the contract takes it (see packages/cli/src/pack.ts).
@@ -100,7 +104,8 @@ fn check_statement(payload: &[u8], wasm_hash: &[u8; 32]) -> Result<(), Error> {
     Err(Error::SubjectMismatch)
 }
 
-fn pae(payload_type: &[u8], payload: &[u8]) -> Vec<u8> {
+/// DSSE pre-authentication encoding: what the signature covers.
+pub fn pae(payload_type: &[u8], payload: &[u8]) -> Vec<u8> {
     fn dec(out: &mut Vec<u8>, mut n: usize) {
         let mut d = [0u8; 20];
         let mut k = d.len();
@@ -169,6 +174,65 @@ fn check_body<C: Crypto>(c: &C, b: &Bundle) -> Result<(), Error> {
     Err(Error::BodyMismatch)
 }
 
+const SPKI_P256: &[u8] = &[
+    0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x86, 0x48, 0xCE,
+    0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+];
+
+fn spki_hash<C: Crypto>(c: &C, key: &[u8; 65]) -> [u8; 32] {
+    let mut spki = Vec::with_capacity(91);
+    spki.extend_from_slice(SPKI_P256);
+    spki.extend_from_slice(key);
+    c.sha256(&spki)
+}
+
+/// Proves Fulcio issued the certificate without checking Fulcio's P-384 signature: the leaf
+/// carries a Signed Certificate Timestamp from Sigstore's CT log, and a CT log only accepts a
+/// precertificate that chains to an accepted root (RFC 6962 sections 3.1-3.2). We rebuild the
+/// precertificate the log signed (the TBS minus the SCT extension, with the issuer's key hash)
+/// and verify the log's P-256 signature over it.
+fn check_sct<C: Crypto>(c: &C, cert: &[u8], leaf: &der::Leaf, p: &Policy) -> Result<(), Error> {
+    let bad = Error::NotFromFulcio;
+    let tbs = der::precert_tbs(cert, leaf).ok_or(bad)?;
+    let log_id = spki_hash(c, p.ct_log_key);
+    let l = &leaf.sct_list;
+    if l.len() < 2 || ((l[0] as usize) << 8 | l[1] as usize) != l.len() - 2 {
+        return Err(bad);
+    }
+    let mut k = 2;
+    while k + 2 <= l.len() {
+        let n = (l[k] as usize) << 8 | l[k + 1] as usize;
+        let s = l.get(k + 2..k + 2 + n).ok_or(bad)?;
+        k += 2 + n;
+        // version(1) log_id(32) timestamp(8) ext_len(2) ext hash_alg(1) sig_alg(1) sig_len(2) sig
+        if s.len() < 47 || s[0] != 0 || s[1..33] != log_id {
+            continue;
+        }
+        let ext_len = (s[41] as usize) << 8 | s[42] as usize;
+        let ext = s.get(43..43 + ext_len).ok_or(bad)?;
+        let rest = &s[43 + ext_len..];
+        if rest.len() < 4 || rest[0] != 4 || rest[1] != 3 {
+            continue; // SHA-256 + ECDSA only
+        }
+        let sig_len = (rest[2] as usize) << 8 | rest[3] as usize;
+        let sig = rest.get(4..4 + sig_len).ok_or(bad)?;
+        let rs = der::ecdsa_rs_low_s(sig).ok_or(bad)?;
+        let mut m = Vec::with_capacity(tbs.len() + 60);
+        m.extend_from_slice(&[0, 0]); // v1, certificate_timestamp
+        m.extend_from_slice(&s[33..41]); // timestamp
+        m.extend_from_slice(&[0, 1]); // precert_entry
+        m.extend_from_slice(p.fulcio_key_hash);
+        m.extend_from_slice(&[(tbs.len() >> 16) as u8, (tbs.len() >> 8) as u8, tbs.len() as u8]);
+        m.extend_from_slice(&tbs);
+        m.extend_from_slice(&[(ext_len >> 8) as u8, ext_len as u8]);
+        m.extend_from_slice(ext);
+        if c.p256_verify(p.ct_log_key, &m, &rs) {
+            return Ok(());
+        }
+    }
+    Err(bad)
+}
+
 /// Checkpoint note: "origin\nsize\nbase64(root)\n[extra lines]\n\n— name base64(keyhint||sig)\n".
 fn check_checkpoint<C: Crypto>(c: &C, b: &Bundle, key: &[u8; 65]) -> Result<(), Error> {
     let cp = b.checkpoint;
@@ -197,14 +261,7 @@ fn check_checkpoint<C: Crypto>(c: &C, b: &Bundle, key: &[u8; 65]) -> Result<(), 
         return Err(bad);
     }
     // The key hint is the first 4 bytes of sha256(SubjectPublicKeyInfo DER) of the signing key.
-    const SPKI_P256: &[u8] = &[
-        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x86, 0x48,
-        0xCE, 0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
-    ];
-    let mut spki = Vec::with_capacity(91);
-    spki.extend_from_slice(SPKI_P256);
-    spki.extend_from_slice(key);
-    let hint = c.sha256(&spki);
+    let hint = spki_hash(c, key);
     const DASH: &[u8] = "\u{2014} ".as_bytes();
     for line in cp[split + 2..].split(|c| *c == b'\n') {
         let Some(rest) = line.strip_prefix(DASH) else { continue };
@@ -228,6 +285,8 @@ fn check_checkpoint<C: Crypto>(c: &C, b: &Bundle, key: &[u8; 65]) -> Result<(), 
 pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) -> Result<Claims, Error> {
     // 1. Who built it: the Fulcio leaf certificate's GitHub Actions claims against the policy.
     let leaf = der::parse_leaf(b.cert).ok_or(Error::BadCert)?;
+    // 1a. ... and it really is a Fulcio certificate (Certificate Transparency proof).
+    check_sct(c, b.cert, &leaf, p)?;
     if leaf.issuer != p.issuer {
         return Err(Error::WrongIssuer);
     }

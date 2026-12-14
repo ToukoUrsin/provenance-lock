@@ -32,6 +32,8 @@ fn attested_upgrade_replaces_code_and_refuses_the_rest() {
     let policy = Policy {
         issuer: Bytes::new(&env), repo_id: Bytes::new(&env), ref_prefix: Bytes::new(&env), workflow_prefix: Bytes::new(&env), runner_env: Bytes::new(&env),
         rekor_key: BytesN::from_array(&env, &[4; 65]),
+        ct_log_key: BytesN::from_array(&env, &[4; 65]),
+        fulcio_key_hash: BytesN::from_array(&env, &[0; 32]),
     };
     let id = env.register(LockedCounter, (Address::generate(&env), fake.clone(), policy));
     let c = LockedCounterClient::new(&env, &id);

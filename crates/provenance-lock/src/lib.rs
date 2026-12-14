@@ -46,6 +46,7 @@ pub enum LockError {
     BadBundle = 14,
     WrongPredicate = 15,
     NotATag = 16,
+    NotFromFulcio = 17,
     /// No policy change is waiting.
     NothingPending = 21,
     /// The policy change's waiting time has not passed yet.
@@ -65,6 +66,10 @@ pub struct Policy {
     pub workflow_prefix: Bytes,
     pub runner_env: Bytes,
     pub rekor_key: BytesN<65>,
+    /// Sigstore's Certificate Transparency log key (proves Fulcio issued the certificate).
+    pub ct_log_key: BytesN<65>,
+    /// SHA-256 of the Fulcio intermediate's public key (SubjectPublicKeyInfo).
+    pub fulcio_key_hash: BytesN<32>,
 }
 
 /// A Sigstore bundle, flattened (the CLI's pack step builds this from GitHub's API).

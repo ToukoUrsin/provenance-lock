@@ -125,6 +125,11 @@ async function check(/** @type {string} */ id, /** @type {string} */ which) {
   const [e] = await ledgerEntriesRaw(n, [instanceKey(id)]);
   if (!e) return { id, network: which, found: false };
   const exe = instanceExecutable(e.data);
+  if (exe.kind === 'external-ref' && which === 'testnet' && st.members.includes(id)) {
+    const cur = Buffer.from(await read(net, st.fleet, 'current')).toString('hex');
+    const v = versionOf(await read(net, st.fleet, 'version'));
+    return { id, network: which, found: true, kind: 'fleet-member', fleet: st.fleet, wasm: cur, attestation: { repo: st.demo_repo, release: `v${v}`, asset: 'vault.wasm' }, indexSize: index.size };
+  }
   if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
   return { id, network: which, found: true, kind: exe.kind };
 }
@@ -141,10 +146,15 @@ async function body(/** @type {import('node:http').IncomingMessage} */ req) {
     s += c;
     if (s.length > 4096) throw Object.assign(new Error('too large'), { status: 413 });
   }
-  return s ? JSON.parse(s) : {};
+  try {
+    return s ? JSON.parse(s) : {};
+  } catch {
+    throw Object.assign(new Error('Send JSON, for example {"kind":"backdoor"}.'), { status: 400 });
+  }
 }
 
-const ACTIONS = { backdoor: 'attackBackdoor', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
+const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
+const COOLDOWN_MS = 4000;
 
 await loadIndex();
 
@@ -152,18 +162,33 @@ await loadIndex();
 export async function handle(/** @type {import('node:http').IncomingMessage} */ req, /** @type {import('node:http').ServerResponse} */ res, /** @type {URL} */ url) {
   try {
     if (url.pathname === '/api/state') return send(res, 200, await state());
-    if (url.pathname === '/api/check') return send(res, 200, await check(url.searchParams.get('id') ?? '', url.searchParams.get('network') === 'mainnet' ? 'mainnet' : 'testnet'));
+    if (url.pathname === '/api/check') {
+      const which = url.searchParams.get('network') ?? 'mainnet';
+      if (which !== 'mainnet' && which !== 'testnet') return send(res, 400, { error: 'network must be mainnet or testnet' });
+      return send(res, 200, await check(url.searchParams.get('id') ?? '', which));
+    }
+    if (url.pathname === '/api/verify') {
+      if (!live) return send(res, 503, { error: 'Not ready yet, try again in a second.' });
+      const r = url.searchParams.get('repo') ?? '';
+      const tag = url.searchParams.get('tag') ?? '';
+      if (!r || !tag) return send(res, 400, { error: 'Give a repository (owner/name) and a release tag.' });
+      return send(res, 200, await live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined));
+    }
     if (url.pathname === '/api/act' && req.method === 'POST') {
       if (!live) return send(res, 503, { error: 'This server has no testnet keys configured.' });
       const { kind } = await body(req);
       const fn = ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)];
       if (!fn) return send(res, 400, { error: 'unknown action' });
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
-      if (Date.now() - (lastByIp.get(ip) ?? 0) < 6000) return send(res, 429, { error: 'One action every few seconds, please.' });
-      lastByIp.set(ip, Date.now());
-      const result = await serial(() => live[fn]());
+      const wait = (lastByIp.get(ip) ?? 0) + COOLDOWN_MS - Date.now();
+      if (wait > 0) {
+        res.setHeader('retry-after', String(Math.ceil(wait / 1000)));
+        return send(res, 429, { error: `One action at a time: try again in ${Math.ceil(wait / 1000)} s.`, retryAfter: Math.ceil(wait / 1000) });
+      }
+      lastByIp.set(ip, Date.now() + 120000); // blocks a second click while this one runs
+      const result = await serial(() => live[fn]()).finally(() => lastByIp.set(ip, Date.now()));
       if (kind === 'release' && result.done) resetWhenDone();
-      log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx, error: result.error ?? null, ok: !!result.ok, tag: result.tag ?? null });
+      log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx, error: result.error ?? null, ok: kind === 'policy' ? !!result.cancelled?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);
     }

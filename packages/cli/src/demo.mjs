@@ -8,7 +8,31 @@ import { xdr, Address, SorobanDataBuilder, Operation } from '@stellar/stellar-sd
 import { gh } from './github.mjs';
 import { releaseAsset, bundleFor, ensureWasm, upgradeOp } from './index.mjs';
 import { submit, simulate, read, call, policyScVal, contractErrorCode, ERRORS, hashScVal, bundleScVal } from './soroban.mjs';
-import { packedFromJson } from './pack.mjs';
+import { packedFromJson, subjects } from './pack.mjs';
+import { generateKeyPairSync, sign as nodeSign, X509Certificate } from 'node:crypto';
+import { repoId } from './github.mjs';
+
+const jwkPoint = (/** @type {any} */ jwk) => Buffer.concat([Buffer.from([4]), Buffer.from(jwk.x, 'base64url'), Buffer.from(jwk.y, 'base64url')]);
+
+/**
+ * The forged bundle a thief would try next: a copy of a real Fulcio certificate of the right
+ * repository, but with the thief's own public key, and an in-toto statement for the backdoor
+ * signed with that key. Every GitHub field is right; only Fulcio never issued it.
+ */
+export function forgeBundle(/** @type {import('./pack.mjs').Packed} */ genuine, /** @type {string} */ backdoorHex) {
+  const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const real = jwkPoint(new X509Certificate(genuine.cert).publicKey.export({ format: 'jwk' }));
+  const at = genuine.cert.indexOf(real);
+  if (at < 0) throw new Error('certificate key not found');
+  const cert = Buffer.from(genuine.cert);
+  jwkPoint(publicKey.export({ format: 'jwk' })).copy(cert, at);
+  const st = JSON.parse(genuine.payload.toString('utf8'));
+  st.subject = [{ name: 'vault.wasm', digest: { sha256: backdoorHex } }];
+  const payload = Buffer.from(JSON.stringify(st));
+  const pae = Buffer.concat([Buffer.from(`DSSEv1 ${Buffer.byteLength(genuine.payload_type)} ${genuine.payload_type} ${payload.length} `), payload]);
+  const sig = nodeSign('sha256', pae, { key: privateKey, dsaEncoding: 'der' });
+  return { ...genuine, cert, payload, sig };
+}
 
 const instanceKey = (/** @type {string} */ id) =>
   xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent }));
@@ -30,9 +54,10 @@ function failingUpgradeData(/** @type {any} */ st) {
 export async function redeployFleet(/** @type {any} */ net, /** @type {any} */ admin, /** @type {any} */ st) {
   const { deploy, addressScVal, u32ScVal } = await import('./soroban.mjs');
   const { createHash } = await import('node:crypto');
-  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex') };
+  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
   const fleet = await deploy(net, admin, st.wasm.fleet, [
-    addressScVal(st.admin), addressScVal(st.guardian), addressScVal(st.verifier), policyScVal(policy), hashScVal(st.wasm['v1.0.0']), u32ScVal(st.delay_ledgers),
+    addressScVal(st.admin), addressScVal(st.guardian), addressScVal(st.verifier), policyScVal(policy), hashScVal(st.wasm['v1.0.0']),
+    bundleScVal(await bundleFor(st.demo_repo, st.wasm['v1.0.0'])), u32ScVal(st.delay_ledgers),
   ]);
   const members = [];
   const stamp = Date.now();
@@ -64,6 +89,7 @@ const newer = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] - b
 export const WHY = {
   SubjectMismatch: 'No GitHub Actions attestation names this wasm. It was not built by the release workflow.',
   WrongRepo: 'The attestation is genuine, but the build ran in another repository.',
+  NotFromFulcio: 'The certificate copies GitHub\'s fields, but Sigstore\'s Certificate Transparency log never saw Fulcio issue it.',
   Downgrade: 'The attestation is genuine, but it is for an older release than the one installed.',
   WrongWorkflow: 'The build ran another workflow than the one the policy pins.',
   WrongRef: 'The build was not made from a release tag.',
@@ -78,8 +104,11 @@ async function attempt(/** @type {any} */ net, /** @type {any} */ admin, /** @ty
   const op = upgradeOp(st.fleet, wasmHex, packed);
   const sim = await simulate(net, admin, op);
   const code = contractErrorCode(/** @type {any} */ (sim).error ?? '');
-  const name = code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null;
+  let name = code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null;
   if (!('error' in sim)) throw new Error('expected the fleet to refuse this, but simulation passed');
+  // On-chain, a failed P-256 check traps the host instead of returning our error code. The
+  // certificate's CT signature is the first one checked, so a trap there means NotFromFulcio.
+  if (!name && /secp256r1|Error\(Crypto/.test(String(/** @type {any} */ (sim).error))) name = 'NotFromFulcio';
   const args = [hashScVal(wasmHex), bundleScVal(packed)];
   const auth = new xdr.SorobanAuthorizationEntry({
     credentials: xdr.SorobanCredentials.sorobanCredentialsSourceAccount(),
@@ -92,7 +121,7 @@ async function attempt(/** @type {any} */ net, /** @type {any} */ admin, /** @ty
   });
   const signed = Operation.invokeContractFunction({ contract: st.fleet, function: 'upgrade', args, auth: [auth] });
   const r = await submit(net, admin, signed, { sorobanData: failingUpgradeData(st) });
-  return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status, error: name, code, why: name ? WHY[/** @type {keyof typeof WHY} */ (name)] ?? name : String(/** @type {any} */ (sim).error).slice(0, 200) };
+  return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status, error: name, code: code ?? (name ? 'Crypto' : null), why: name ? WHY[/** @type {keyof typeof WHY} */ (name)] ?? name : String(/** @type {any} */ (sim).error).slice(0, 200) };
 }
 
 /**
@@ -121,6 +150,36 @@ export function demo(net, admin, guardian, st, data) {
       const packed = await bundleFor(repo, asset.sha256);
       return { kind: 'backdoor', wasm: st.wasm.backdoor, ...(await attempt(net, admin, st, st.wasm.backdoor, packed)) };
     },
+    /** A look-alike certificate with the thief's own key and every GitHub field copied. */
+    async attackForge() {
+      const cur = await current();
+      const asset = await releaseAsset(repo, `v${cur}`);
+      const genuine = await bundleFor(repo, asset.sha256);
+      return { kind: 'forge', wasm: st.wasm.backdoor, ...(await attempt(net, admin, st, st.wasm.backdoor, forgeBundle(genuine, st.wasm.backdoor))) };
+    },
+    /** Dry run of the on-chain verifier on any public GitHub release (no transaction, no fee). */
+    async verifyRelease(/** @type {string} */ r, /** @type {string} */ tag, /** @type {string=} */ assetName) {
+      if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw Object.assign(new Error('Repository must look like owner/name.'), { status: 400 });
+      const rel = await gh(`/repos/${r}/releases/tags/${encodeURIComponent(tag)}`);
+      if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.`), { status: 404 });
+      const a = rel.assets.find((/** @type {any} */ x) => (assetName ? x.name === assetName : x.name.endsWith('.wasm')));
+      if (!a) throw Object.assign(new Error('That release has no .wasm asset.'), { status: 404 });
+      const sha = (a.digest ?? '').replace(/^sha256:/, '');
+      if (!sha) throw Object.assign(new Error('GitHub reports no digest for that asset.'), { status: 404 });
+      let packed;
+      try {
+        packed = await bundleFor(r, sha);
+      } catch {
+        return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: 'NoAttestation', why: 'GitHub holds no build attestation for this file.' };
+      }
+      const policy = { ...st.policy, repoId: await repoId(r), refPrefix: '', workflowPrefix: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
+      const sim = /** @type {any} */ (await simulate(net, admin, call(st.verifier, 'verify', policyScVal(policy), hashScVal(sha), bundleScVal(packed))));
+      const code = contractErrorCode(sim.error ?? '');
+      const name = code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null;
+      if ('error' in sim) return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: name ?? 'Error', why: name ? WHY[/** @type {keyof typeof WHY} */ (name)] ?? name : String(sim.error).slice(0, 160) };
+      const { scValToNative } = await import('@stellar/stellar-sdk');
+      return { repo: r, tag, asset: a.name, wasm: sha, ok: true, claims: scValToNative(sim.result.retval), cpu: Number(sim.cost?.cpuInsns ?? 0), rekor_index: packed.log_index?.toString() ?? null };
+    },
     /** A genuine attestation, from another project's repository. */
     async attackForeign() {
       const f = data.foreign;
@@ -141,7 +200,7 @@ export function demo(net, admin, guardian, st, data) {
     async attackPolicy() {
       const pending = await read(net, st.fleet, 'pending');
       if (pending) await submit(net, guardian, call(st.fleet, 'cancel_policy'));
-      const thief = { ...st.policy, repoId: data.foreign.repo_id, workflowPrefix: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex') };
+      const thief = { ...st.policy, repoId: data.foreign.repo_id, workflowPrefix: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
       const p = await submit(net, admin, call(st.fleet, 'propose_policy', policyScVal(thief)));
       const c = await submit(net, guardian, call(st.fleet, 'cancel_policy'));
       return { kind: 'policy', proposed: { tx: p.hash, explorer: p.explorer, ready_at: p.value?.ready_at }, cancelled: { tx: c.hash, explorer: c.explorer, ok: c.ok }, delay_ledgers: st.delay_ledgers };
