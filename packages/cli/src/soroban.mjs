@@ -1,0 +1,151 @@
+// @ts-check
+/** Stellar RPC helpers: contract calls, wasm upload, deploy, and Provenance Lock argument types. */
+import {
+  rpc, Keypair, Networks, TransactionBuilder, Operation, Contract, xdr, nativeToScVal, scValToNative, Address, BASE_FEE,
+} from '@stellar/stellar-sdk';
+
+export const NETWORKS = {
+  testnet: { rpc: 'https://soroban-testnet.stellar.org', passphrase: Networks.TESTNET, friendbot: 'https://friendbot.stellar.org', explorer: 'https://stellar.expert/explorer/testnet' },
+  mainnet: { rpc: 'https://mainnet.sorobanrpc.com', passphrase: Networks.PUBLIC, friendbot: '', explorer: 'https://stellar.expert/explorer/public' },
+};
+
+/** @param {keyof typeof NETWORKS} name */
+export function network(name = 'testnet') {
+  const n = NETWORKS[name];
+  if (!n) throw new Error(`unknown network ${name}`);
+  const rpcUrl = process.env.STELLAR_RPC_URL ?? n.rpc;
+  return { ...n, name, server: new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith('http://') }) };
+}
+
+/** @typedef {ReturnType<typeof network>} Net */
+
+export async function friendbot(/** @type {Net} */ net, /** @type {string} */ addr) {
+  const r = await fetch(`${net.friendbot}?addr=${addr}`);
+  if (!r.ok && !(await r.text()).includes('createAccountAlreadyExist')) throw new Error(`friendbot ${r.status}`);
+}
+
+const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
+const bytes = (/** @type {Buffer|Uint8Array} */ b) => xdr.ScVal.scvBytes(Buffer.from(b));
+const u64 = (/** @type {bigint} */ n) => nativeToScVal(n, { type: 'u64' });
+
+/** A #[contracttype] struct: a map with symbol keys in sorted order. */
+function struct(/** @type {Record<string, xdr.ScVal>} */ fields) {
+  return xdr.ScVal.scvMap(
+    Object.keys(fields).sort().map((k) => new xdr.ScMapEntry({ key: sym(k), val: fields[k] })),
+  );
+}
+
+/**
+ * @param {{issuer?: string, repoId: string, refPrefix?: string, workflowPrefix?: string, runnerEnv?: string, rekorKey: Buffer}} p
+ */
+export function policyScVal(p) {
+  return struct({
+    issuer: bytes(Buffer.from(p.issuer ?? 'https://token.actions.githubusercontent.com')),
+    repo_id: bytes(Buffer.from(p.repoId)),
+    ref_prefix: bytes(Buffer.from(p.refPrefix ?? 'refs/tags/v')),
+    workflow_prefix: bytes(Buffer.from(p.workflowPrefix ?? '')),
+    runner_env: bytes(Buffer.from(p.runnerEnv ?? '')),
+    rekor_key: bytes(p.rekorKey),
+  });
+}
+
+/** @param {import('./pack.mjs').Packed} b */
+export function bundleScVal(b) {
+  return struct({
+    cert: bytes(b.cert),
+    payload_type: bytes(Buffer.from(b.payload_type)),
+    payload: bytes(b.payload),
+    sig: bytes(b.sig),
+    body: bytes(b.body),
+    leaf_index: u64(b.leaf_index),
+    tree_size: u64(b.tree_size),
+    proof: xdr.ScVal.scvVec(b.proof.map(bytes)),
+    root: bytes(b.root),
+    checkpoint: bytes(Buffer.from(b.checkpoint)),
+  });
+}
+
+export const hashScVal = (/** @type {string} */ hex) => bytes(Buffer.from(hex, 'hex'));
+export const addressScVal = (/** @type {string} */ a) => new Address(a).toScVal();
+export const u32ScVal = (/** @type {number} */ n) => nativeToScVal(n, { type: 'u32' });
+export { scValToNative, Keypair };
+
+/**
+ * Builds, simulates, signs and submits one operation; waits for the result.
+ * @param {Net} net @param {Keypair} signer @param {xdr.Operation} op
+ * @param {{signers?: Keypair[], sorobanData?: xdr.SorobanTransactionData, fee?: string}} [o]
+ * sorobanData: submit with these resources without simulating (used to put a call that is
+ * expected to fail on-chain, so the refusal is a public failed transaction).
+ */
+export async function submit(net, signer, op, o = {}) {
+  const account = await net.server.getAccount(signer.publicKey());
+  let tx = new TransactionBuilder(account, { fee: o.fee ?? BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(120);
+  if (o.sorobanData) tx = tx.setSorobanData(o.sorobanData);
+  let built = tx.build();
+  let simError = null;
+  if (!o.sorobanData) {
+    const sim = await net.server.simulateTransaction(built);
+    if (rpc.Api.isSimulationError(sim)) {
+      simError = sim.error;
+      const e = new Error(`simulation failed: ${sim.error}`);
+      /** @type {any} */ (e).simulation = sim;
+      throw e;
+    }
+    built = rpc.assembleTransaction(built, sim).build();
+  }
+  built.sign(signer, ...(o.signers ?? []));
+  const sent = await net.server.sendTransaction(built);
+  if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.errorResult?.result().switch().name}`);
+  const res = await net.server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1500 });
+  const out = { hash: sent.hash, status: res.status, ledger: /** @type {any} */ (res).ledger, explorer: `${net.explorer}/tx/${sent.hash}`, simError };
+  if (res.status === 'SUCCESS') {
+    const rv = /** @type {any} */ (res).returnValue;
+    return { ...out, ok: true, value: rv ? scValToNative(rv) : undefined, result: res };
+  }
+  return { ...out, ok: false, result: res };
+}
+
+/** Simulates a call and returns the decoded value (read-only use). */
+export async function read(/** @type {Net} */ net, /** @type {string} */ contractId, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args = [], source = Keypair.random().publicKey()) {
+  const account = await net.server.getAccount(source).catch(() => null);
+  const acc = account ?? new (await import('@stellar/stellar-sdk')).Account(source, '0');
+  const tx = new TransactionBuilder(acc, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(new Contract(contractId).call(fn, ...args)).setTimeout(60).build();
+  const sim = await net.server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+  return sim.result ? scValToNative(sim.result.retval) : undefined;
+}
+
+/** Simulation result of a call, success or not (for a dry run that shows the contract error). */
+export async function simulate(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {xdr.Operation} */ op) {
+  const account = await net.server.getAccount(signer.publicKey());
+  const tx = new TransactionBuilder(account, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(60).build();
+  return net.server.simulateTransaction(tx);
+}
+
+export const call = (/** @type {string} */ id, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ ...args) => new Contract(id).call(fn, ...args);
+
+export async function uploadWasm(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {Buffer} */ wasm) {
+  const r = await submit(net, signer, Operation.uploadContractWasm({ wasm }));
+  if (!r.ok) throw new Error(`upload failed ${r.hash}`);
+  return { ...r, wasmHash: Buffer.from(r.value).toString('hex') };
+}
+
+export async function deploy(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {string} */ wasmHashHex, /** @type {xdr.ScVal[]} */ constructorArgs = [], salt = Keypair.random().rawPublicKey()) {
+  const op = Operation.createCustomContract({ address: new Address(signer.publicKey()), wasmHash: Buffer.from(wasmHashHex, 'hex'), salt: Buffer.from(salt), constructorArgs });
+  const r = await submit(net, signer, op);
+  if (!r.ok) throw new Error(`deploy failed ${r.hash}`);
+  return { ...r, contractId: /** @type {string} */ (r.value) };
+}
+
+/** Error(Contract, #N) code from a failed transaction or simulation, if any. */
+export function contractErrorCode(/** @type {any} */ x) {
+  const s = typeof x === 'string' ? x : JSON.stringify(x?.simulation?.error ?? x?.message ?? x);
+  const m = /Error\(Contract, #(\d+)\)/.exec(s);
+  return m ? Number(m[1]) : null;
+}
+
+export const ERRORS = {
+  1: 'BadCert', 2: 'WrongIssuer', 3: 'WrongRepo', 4: 'WrongRef', 5: 'SubjectMismatch', 6: 'BadSignature', 7: 'BodyMismatch',
+  8: 'NotInLog', 9: 'BadCheckpoint', 10: 'Downgrade', 11: 'WrongWorkflow', 12: 'WrongRunner', 13: 'BadStatement', 14: 'BadBundle',
+  15: 'WrongPredicate', 16: 'NotATag', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending',
+};

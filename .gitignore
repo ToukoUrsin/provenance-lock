@@ -5,3 +5,5 @@ dist/
 *.secret
 .soroban/
 .stellar/
+test_snapshots/
+deploy/keys.*.json

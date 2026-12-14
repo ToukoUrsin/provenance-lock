@@ -1,0 +1,14 @@
+[package]
+name = "demo-backdoor"
+description = "The attacker's build for the demo: the fleet member code plus a withdraw_all function, built on a laptop and never attested."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
