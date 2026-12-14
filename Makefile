@@ -14,3 +14,7 @@ measure: wasm
 	cargo test --release -p lock-core --test real_bundles -- --nocapture
 	cargo test --release -p verifier --test onchain_cost -- --nocapture
 	node scripts/measure.mjs
+
+demo:
+	node scripts/deploy-testnet.mjs --members 200
+	node scripts/attacks.mjs
