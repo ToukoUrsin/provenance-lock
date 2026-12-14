@@ -1,0 +1,297 @@
+//! The whole check, in the order it runs. Each step names the error it raises.
+use crate::{b64, der, hex_lower, json, merkle, Crypto, Error};
+use alloc::vec::Vec;
+
+/// What the contract owner pins. Empty `workflow_prefix` / `runner_env` mean "any".
+pub struct Policy<'a> {
+    /// OIDC issuer, normally `https://token.actions.githubusercontent.com`.
+    pub issuer: &'a [u8],
+    /// GitHub's numeric repository id as text (stable across renames and transfers).
+    pub repo_id: &'a [u8],
+    /// Allowed source refs, for example `refs/tags/v`.
+    pub ref_prefix: &'a [u8],
+    /// Allowed build signer URIs, for example
+    /// `https://github.com/OWNER/REPO/.github/workflows/release.yml@`.
+    pub workflow_prefix: &'a [u8],
+    /// `github-hosted`, `self-hosted` or empty.
+    pub runner_env: &'a [u8],
+    /// Rekor's P-256 public key (SEC1 uncompressed).
+    pub rekor_key: &'a [u8; 65],
+}
+
+/// One attestation in the shape the contract takes it (see packages/cli/src/pack.ts).
+pub struct Bundle<'a> {
+    pub cert: &'a [u8],
+    pub payload_type: &'a [u8],
+    pub payload: &'a [u8],
+    pub sig: &'a [u8],
+    /// Rekor's canonicalized entry body (the log leaf).
+    pub body: &'a [u8],
+    pub leaf_index: u64,
+    pub tree_size: u64,
+    pub proof: &'a [[u8; 32]],
+    pub root: &'a [u8; 32],
+    /// The signed checkpoint note.
+    pub checkpoint: &'a [u8],
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Claims {
+    pub repo_id: Vec<u8>,
+    pub repo_uri: Vec<u8>,
+    pub git_ref: Vec<u8>,
+    pub workflow: Vec<u8>,
+    pub commit: Vec<u8>,
+    pub runner: Vec<u8>,
+    /// From `refs/tags/vMAJOR.MINOR.PATCH`; None for any other ref.
+    pub version: Option<(u32, u32, u32)>,
+    pub leaf_index: u64,
+    pub tree_size: u64,
+}
+
+pub const IN_TOTO_TYPE: &[u8] = b"application/vnd.in-toto+json";
+pub const STATEMENT_V1: &[u8] = b"https://in-toto.io/Statement/v1";
+pub const SLSA_V1: &[u8] = b"https://slsa.dev/provenance/v1";
+
+/// `refs/tags/v1.2.3` -> (1, 2, 3). Pre-release or build suffixes are refused.
+pub fn tag_version(r: &[u8]) -> Option<(u32, u32, u32)> {
+    let v = r.strip_prefix(b"refs/tags/v")?;
+    let mut parts = [0u32; 3];
+    let mut n = 0;
+    for p in v.split(|c| *c == b'.') {
+        if n == 3 || p.is_empty() || p.len() > 9 || (p.len() > 1 && p[0] == b'0') {
+            return None;
+        }
+        let mut x = 0u32;
+        for c in p {
+            if !c.is_ascii_digit() {
+                return None;
+            }
+            x = x * 10 + (c - b'0') as u32;
+        }
+        parts[n] = x;
+        n += 1;
+    }
+    if n == 3 {
+        Some((parts[0], parts[1], parts[2]))
+    } else {
+        None
+    }
+}
+
+fn check_statement(payload: &[u8], wasm_hash: &[u8; 32]) -> Result<(), Error> {
+    let t = json::str_at(payload, 0, &[b"_type"]).map_err(|_| Error::BadStatement)?;
+    if t != STATEMENT_V1 {
+        return Err(Error::BadStatement);
+    }
+    let pt = json::str_at(payload, 0, &[b"predicateType"]).map_err(|_| Error::BadStatement)?;
+    if pt != SLSA_V1 {
+        return Err(Error::WrongPredicate);
+    }
+    let subj = json::get(payload, 0, b"subject").ok().flatten().ok_or(Error::BadStatement)?;
+    let want = hex_lower(wasm_hash);
+    for item in json::items(payload, subj).map_err(|_| Error::BadStatement)? {
+        if let Ok(d) = json::str_at(payload, item, &[b"digest", b"sha256"]) {
+            if d == want {
+                return Ok(());
+            }
+        }
+    }
+    Err(Error::SubjectMismatch)
+}
+
+fn pae(payload_type: &[u8], payload: &[u8]) -> Vec<u8> {
+    fn dec(out: &mut Vec<u8>, mut n: usize) {
+        let mut d = [0u8; 20];
+        let mut k = d.len();
+        loop {
+            k -= 1;
+            d[k] = b'0' + (n % 10) as u8;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        out.extend_from_slice(&d[k..]);
+    }
+    let mut m = Vec::with_capacity(payload.len() + payload_type.len() + 32);
+    m.extend_from_slice(b"DSSEv1 ");
+    dec(&mut m, payload_type.len());
+    m.push(b' ');
+    m.extend_from_slice(payload_type);
+    m.push(b' ');
+    dec(&mut m, payload.len());
+    m.push(b' ');
+    m.extend_from_slice(payload);
+    m
+}
+
+/// The DER inside a PEM text (header, base64 lines, footer).
+fn pem_der(pem: &[u8]) -> Option<Vec<u8>> {
+    const BEGIN: &[u8] = b"-----BEGIN CERTIFICATE-----";
+    const END: &[u8] = b"-----END CERTIFICATE-----";
+    let start = pem.windows(BEGIN.len()).position(|w| w == BEGIN)? + BEGIN.len();
+    let stop = start + pem[start..].windows(END.len()).position(|w| w == END)?;
+    let body: Vec<u8> = pem[start..stop].iter().copied().filter(|c| !matches!(c, b'\n' | b'\r')).collect();
+    b64::decode(&body)
+}
+
+/// The Rekor dsse v0.0.1 entry must be about this payload, signed with this signature by this cert.
+fn check_body<C: Crypto>(c: &C, b: &Bundle) -> Result<(), Error> {
+    let body = b.body;
+    let e = |_| Error::BodyMismatch;
+    if json::str_at(body, 0, &[b"kind"]).map_err(e)? != b"dsse" {
+        return Err(Error::BodyMismatch);
+    }
+    if json::str_at(body, 0, &[b"apiVersion"]).map_err(e)? != b"0.0.1" {
+        return Err(Error::BodyMismatch);
+    }
+    if json::str_at(body, 0, &[b"spec", b"payloadHash", b"algorithm"]).map_err(e)? != b"sha256" {
+        return Err(Error::BodyMismatch);
+    }
+    let ph = json::str_at(body, 0, &[b"spec", b"payloadHash", b"value"]).map_err(e)?;
+    if ph != hex_lower(&c.sha256(b.payload)) {
+        return Err(Error::BodyMismatch);
+    }
+    let sigs = json::path(body, 0, &[b"spec", b"signatures"]).map_err(e)?.ok_or(Error::BodyMismatch)?;
+    let want_sig = b64::encode(b.sig);
+    for item in json::items(body, sigs).map_err(e)? {
+        let s = json::str_at(body, item, &[b"signature"]).map_err(e)?;
+        if s != want_sig {
+            continue;
+        }
+        let v = json::str_at(body, item, &[b"verifier"]).map_err(e)?;
+        let pem = b64::decode(&v).ok_or(Error::BodyMismatch)?;
+        if pem_der(&pem).as_deref() == Some(b.cert) {
+            return Ok(());
+        }
+    }
+    Err(Error::BodyMismatch)
+}
+
+/// Checkpoint note: "origin\nsize\nbase64(root)\n[extra lines]\n\n— name base64(keyhint||sig)\n".
+fn check_checkpoint<C: Crypto>(c: &C, b: &Bundle, key: &[u8; 65]) -> Result<(), Error> {
+    let cp = b.checkpoint;
+    let bad = Error::BadCheckpoint;
+    let split = cp.windows(2).position(|w| w == b"\n\n").ok_or(bad)?;
+    let text = &cp[..split + 1];
+    let mut lines = text[..text.len() - 1].split(|c| *c == b'\n');
+    let origin = lines.next().ok_or(bad)?;
+    let name = origin.split(|c| *c == b' ').next().ok_or(bad)?;
+    let size = lines.next().ok_or(bad)?;
+    let root = lines.next().ok_or(bad)?;
+    let mut n: u64 = 0;
+    if size.is_empty() || size.len() > 19 {
+        return Err(bad);
+    }
+    for ch in size {
+        if !ch.is_ascii_digit() {
+            return Err(bad);
+        }
+        n = n * 10 + (ch - b'0') as u64;
+    }
+    if n != b.tree_size {
+        return Err(bad);
+    }
+    if b64::decode(root).as_deref() != Some(&b.root[..]) {
+        return Err(bad);
+    }
+    // The key hint is the first 4 bytes of sha256(SubjectPublicKeyInfo DER) of the signing key.
+    const SPKI_P256: &[u8] = &[
+        0x30, 0x59, 0x30, 0x13, 0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01, 0x06, 0x08, 0x2A, 0x86, 0x48,
+        0xCE, 0x3D, 0x03, 0x01, 0x07, 0x03, 0x42, 0x00,
+    ];
+    let mut spki = Vec::with_capacity(91);
+    spki.extend_from_slice(SPKI_P256);
+    spki.extend_from_slice(key);
+    let hint = c.sha256(&spki);
+    const DASH: &[u8] = "\u{2014} ".as_bytes();
+    for line in cp[split + 2..].split(|c| *c == b'\n') {
+        let Some(rest) = line.strip_prefix(DASH) else { continue };
+        let Some(sp) = rest.iter().rposition(|c| *c == b' ') else { continue };
+        if &rest[..sp] != name {
+            continue;
+        }
+        let Some(raw) = b64::decode(&rest[sp + 1..]) else { continue };
+        if raw.len() < 5 || raw[..4] != hint[..4] {
+            continue;
+        }
+        let Some(rs) = der::ecdsa_rs_low_s(&raw[4..]) else { continue };
+        if c.p256_verify(key, text, &rs) {
+            return Ok(());
+        }
+    }
+    Err(bad)
+}
+
+/// Runs every check. On success returns what the certificate says about the build.
+pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) -> Result<Claims, Error> {
+    // 1. Who built it: the Fulcio leaf certificate's GitHub Actions claims against the policy.
+    let leaf = der::parse_leaf(b.cert).ok_or(Error::BadCert)?;
+    if leaf.issuer != p.issuer {
+        return Err(Error::WrongIssuer);
+    }
+    if leaf.repo_id != p.repo_id {
+        return Err(Error::WrongRepo);
+    }
+    if !leaf.git_ref.starts_with(p.ref_prefix) {
+        return Err(Error::WrongRef);
+    }
+    if !p.workflow_prefix.is_empty() && !leaf.workflow.starts_with(p.workflow_prefix) {
+        return Err(Error::WrongWorkflow);
+    }
+    if !p.runner_env.is_empty() && leaf.runner != p.runner_env {
+        return Err(Error::WrongRunner);
+    }
+    // 2. What was built: the in-toto statement names this exact wasm hash.
+    if b.payload_type != IN_TOTO_TYPE {
+        return Err(Error::BadStatement);
+    }
+    check_statement(b.payload, wasm_hash)?;
+    // 3. The certificate's key signed the statement (DSSE).
+    let rs = der::ecdsa_rs_low_s(b.sig).ok_or(Error::BadSignature)?;
+    if !c.p256_verify(&leaf.public_key, &pae(b.payload_type, b.payload), &rs) {
+        return Err(Error::BadSignature);
+    }
+    // 4. The public log entry is about this statement, this signature and this certificate.
+    check_body(c, b)?;
+    // 5. That entry is in the log: inclusion proof up to the checkpoint root ...
+    let lh = merkle::leaf_hash(c, b.body);
+    let root = merkle::root_from_proof(c, b.leaf_index, b.tree_size, lh, b.proof).ok_or(Error::NotInLog)?;
+    if &root != b.root {
+        return Err(Error::NotInLog);
+    }
+    // 6. ... and the checkpoint is signed by the pinned Rekor key.
+    check_checkpoint(c, b, p.rekor_key)?;
+    let version = tag_version(&leaf.git_ref);
+    Ok(Claims {
+        repo_id: leaf.repo_id,
+        repo_uri: leaf.repo_uri,
+        git_ref: leaf.git_ref,
+        workflow: leaf.workflow,
+        commit: leaf.commit,
+        runner: leaf.runner,
+        version,
+        leaf_index: b.leaf_index,
+        tree_size: b.tree_size,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn versions() {
+        assert_eq!(tag_version(b"refs/tags/v1.2.3"), Some((1, 2, 3)));
+        assert_eq!(tag_version(b"refs/tags/v10.0.12"), Some((10, 0, 12)));
+        assert_eq!(tag_version(b"refs/tags/v1.2"), None);
+        assert_eq!(tag_version(b"refs/tags/v1.2.3-rc1"), None);
+        assert_eq!(tag_version(b"refs/tags/v01.2.3"), None);
+        assert_eq!(tag_version(b"refs/heads/main"), None);
+        assert_eq!(tag_version(b"refs/tags/v1.2.3.4"), None);
+    }
+    #[test]
+    fn pae_format() {
+        assert_eq!(pae(b"t", b"hello"), b"DSSEv1 1 t 5 hello".to_vec());
+    }
+}

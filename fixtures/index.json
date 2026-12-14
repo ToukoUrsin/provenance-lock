@@ -1,0 +1,13 @@
+{
+ "fetched_at": "2026-12-14T16:09:54.728Z",
+ "repos_searched": 139,
+ "wasm_assets": 1420,
+ "assets_with_digest": 741,
+ "attested_assets": 204,
+ "bundles": 387,
+ "packed": 374,
+ "skipped": {
+  "bundle has no Rekor inclusion proof": 13
+ },
+ "repos_with_bundles": 55
+}

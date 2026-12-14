@@ -1,0 +1,18 @@
+[package]
+name = "locked-counter"
+description = "Example: an ordinary upgradeable contract whose upgrade is guarded by one line of Provenance Lock."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+provenance-lock = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }

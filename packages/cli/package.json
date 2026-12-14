@@ -1,0 +1,19 @@
+{
+  "name": "provenance-lock",
+  "version": "0.1.0",
+  "description": "Upgrade a Soroban contract or CAP-85 fleet only to wasm that GitHub Actions provably built: fetch, pack and submit Sigstore attestations.",
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "provenance-lock": "bin/provenance-lock.mjs"
+  },
+  "exports": {
+    ".": "./src/index.mjs"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.4.0"
+  }
+}

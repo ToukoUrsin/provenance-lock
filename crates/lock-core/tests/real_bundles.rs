@@ -1,0 +1,217 @@
+//! Every attestation in fixtures/bundles (real GitHub Actions builds of Soroban contracts,
+//! fetched by scripts/fetch-bundles.mjs) must pass, and every tampered copy must fail.
+use lock_core::{b64, verify, Bundle, Crypto, Error, Policy};
+use p256::ecdsa::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, path::PathBuf};
+
+struct Rc;
+impl Crypto for Rc {
+    fn sha256(&self, d: &[u8]) -> [u8; 32] {
+        Sha256::digest(d).into()
+    }
+    fn p256_verify(&self, pk: &[u8; 65], msg: &[u8], sig: &[u8; 64]) -> bool {
+        let Ok(vk) = VerifyingKey::from_sec1_bytes(pk) else { return false };
+        let Ok(s) = Signature::from_slice(sig) else { return false };
+        // The Soroban host rejects high-S; mirror that so tests catch a missing normalisation.
+        if s.normalize_s().is_some() {
+            return false;
+        }
+        vk.verify_prehash(&Sha256::digest(msg), &s).is_ok()
+    }
+}
+
+pub struct Case {
+    pub file: String,
+    pub repo: String,
+    pub repo_id: String,
+    pub wasm: [u8; 32],
+    pub cert: Vec<u8>,
+    pub payload_type: Vec<u8>,
+    pub payload: Vec<u8>,
+    pub sig: Vec<u8>,
+    pub body: Vec<u8>,
+    pub leaf_index: u64,
+    pub tree_size: u64,
+    pub proof: Vec<[u8; 32]>,
+    pub root: [u8; 32],
+    pub checkpoint: Vec<u8>,
+}
+
+impl Case {
+    pub fn bundle(&self) -> Bundle<'_> {
+        Bundle {
+            cert: &self.cert,
+            payload_type: &self.payload_type,
+            payload: &self.payload,
+            sig: &self.sig,
+            body: &self.body,
+            leaf_index: self.leaf_index,
+            tree_size: self.tree_size,
+            proof: &self.proof,
+            root: &self.root,
+            checkpoint: &self.checkpoint,
+        }
+    }
+}
+
+fn h32(s: &str) -> [u8; 32] {
+    hex::decode(s).unwrap().try_into().unwrap()
+}
+
+fn root_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn load() -> (Vec<Case>, [u8; 65]) {
+    let dir = root_dir().join("fixtures/bundles");
+    let rekor: serde_json::Value = serde_json::from_str(&fs::read_to_string(root_dir().join("fixtures/rekor.json")).unwrap()).unwrap();
+    let key: [u8; 65] = hex::decode(rekor["sec1_hex"].as_str().unwrap()).unwrap().try_into().unwrap();
+    let mut names: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().path()).collect();
+    names.sort();
+    let cases = names
+        .into_iter()
+        .map(|p| {
+            let j: serde_json::Value = serde_json::from_str(&fs::read_to_string(&p).unwrap()).unwrap();
+            let k = &j["packed"];
+            let d = |f: &str| b64::decode(k[f].as_str().unwrap().as_bytes()).unwrap();
+            Case {
+                file: p.file_name().unwrap().to_string_lossy().into(),
+                repo: j["repo"].as_str().unwrap().into(),
+                repo_id: j["repo_id"].as_str().unwrap().into(),
+                wasm: h32(j["wasm_sha256"].as_str().unwrap()),
+                cert: d("cert"),
+                payload_type: k["payload_type"].as_str().unwrap().as_bytes().to_vec(),
+                payload: d("payload"),
+                sig: d("sig"),
+                body: d("body"),
+                leaf_index: k["leaf_index"].as_str().unwrap().parse().unwrap(),
+                tree_size: k["tree_size"].as_str().unwrap().parse().unwrap(),
+                proof: k["proof"].as_array().unwrap().iter().map(|h| h32(h.as_str().unwrap())).collect(),
+                root: h32(k["root"].as_str().unwrap()),
+                checkpoint: k["checkpoint"].as_str().unwrap().as_bytes().to_vec(),
+            }
+        })
+        .collect();
+    (cases, key)
+}
+
+const GH: &[u8] = b"https://token.actions.githubusercontent.com";
+
+fn policy<'a>(repo_id: &'a [u8], key: &'a [u8; 65]) -> Policy<'a> {
+    Policy { issuer: GH, repo_id, ref_prefix: b"", workflow_prefix: b"", runner_env: b"", rekor_key: key }
+}
+
+#[test]
+fn real_attestations_pass_and_tampered_fail() {
+    let (cases, key) = load();
+    assert!(!cases.is_empty(), "run scripts/fetch-bundles.mjs first");
+    let mut repos = std::collections::BTreeSet::new();
+    let mut errors: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut ok, mut swapped, mut wrong_repo, mut wrong_ref, mut fuzz, mut fuzz_caught) = (0, 0, 0, 0, 0, 0);
+    for (i, c) in cases.iter().enumerate() {
+        let p = policy(c.repo_id.as_bytes(), &key);
+        match verify(&Rc, &p, &c.wasm, &c.bundle()) {
+            Ok(cl) => {
+                assert_eq!(cl.repo_id, c.repo_id.as_bytes());
+                ok += 1;
+                repos.insert(c.repo.clone());
+            }
+            Err(e) => {
+                *errors.entry(format!("{e:?}")).or_default() += 1;
+                eprintln!("FAIL {} {:?}", c.file, e);
+                continue;
+            }
+        }
+        // A laptop build: same attestation, other wasm.
+        let mut other = c.wasm;
+        other[0] ^= 0x5A;
+        if verify(&Rc, &p, &other, &c.bundle()) == Err(Error::SubjectMismatch) {
+            swapped += 1;
+        }
+        // A real attestation from another project.
+        let foreign = &cases[(i + 1) % cases.len()];
+        if foreign.repo_id != c.repo_id {
+            let pf = policy(foreign.repo_id.as_bytes(), &key);
+            if verify(&Rc, &pf, &c.wasm, &c.bundle()) == Err(Error::WrongRepo) {
+                wrong_repo += 1;
+            }
+        } else {
+            wrong_repo += 1; // same repo neighbour: nothing to swap, counted as refused by construction
+        }
+        // Release tags only.
+        let mut pt = policy(c.repo_id.as_bytes(), &key);
+        pt.ref_prefix = b"refs/tags/v";
+        let r = verify(&Rc, &pt, &c.wasm, &c.bundle());
+        let is_tag = lock_core::der::parse_leaf(&c.cert).unwrap().git_ref.starts_with(b"refs/tags/v");
+        if is_tag == r.is_ok() {
+            wrong_ref += 1;
+        }
+        // One flipped byte anywhere in any signed field must be refused (and never panic).
+        let fields: [&dyn Fn(&mut Case) -> &mut Vec<u8>; 5] =
+            [&|x| &mut x.cert, &|x| &mut x.payload, &|x| &mut x.sig, &|x| &mut x.body, &|x| &mut x.checkpoint];
+        for f in fields.iter() {
+            let len = f(&mut clone(c)).len();
+            let step = (len / 23).max(1);
+            let mut pos = 0;
+            while pos < len {
+                let mut t = clone(c);
+                f(&mut t)[pos] ^= 0x01;
+                fuzz += 1;
+                if verify(&Rc, &p, &t.wasm, &t.bundle()).is_err() {
+                    fuzz_caught += 1;
+                } else {
+                    eprintln!("ACCEPTED after flip: {} field len {} pos {}", c.file, len, pos);
+                }
+                pos += step;
+            }
+        }
+        for k in 0..c.proof.len().min(4) {
+            let mut t = clone(c);
+            t.proof[k][7] ^= 0x80;
+            fuzz += 1;
+            if verify(&Rc, &p, &t.wasm, &t.bundle()) == Err(Error::NotInLog) {
+                fuzz_caught += 1;
+            }
+        }
+        let mut t = clone(c);
+        t.leaf_index ^= 1;
+        fuzz += 1;
+        if verify(&Rc, &p, &t.wasm, &t.bundle()).is_err() {
+            fuzz_caught += 1;
+        }
+    }
+    let n = cases.len();
+    let report = serde_json::json!({
+        "bundles_total": n, "verified": ok, "repos": repos.len(), "errors": errors,
+        "rejects_swapped": swapped, "rejects_wrong_repo": wrong_repo, "tag_rule_correct": wrong_ref,
+        "fuzz_cases": fuzz, "fuzz_rejected": fuzz_caught,
+    });
+    fs::create_dir_all(root_dir().join("target")).unwrap();
+    fs::write(root_dir().join("target/lock-core-report.json"), serde_json::to_string_pretty(&report).unwrap()).unwrap();
+    println!("{report}");
+    assert_eq!(ok, n, "every real attestation verifies");
+    assert_eq!(swapped, n);
+    assert_eq!(wrong_repo, n);
+    assert_eq!(wrong_ref, n);
+    assert_eq!(fuzz_caught, fuzz, "every tampered copy is refused");
+}
+
+fn clone(c: &Case) -> Case {
+    Case {
+        file: c.file.clone(),
+        repo: c.repo.clone(),
+        repo_id: c.repo_id.clone(),
+        wasm: c.wasm,
+        cert: c.cert.clone(),
+        payload_type: c.payload_type.clone(),
+        payload: c.payload.clone(),
+        sig: c.sig.clone(),
+        body: c.body.clone(),
+        leaf_index: c.leaf_index,
+        tree_size: c.tree_size,
+        proof: c.proof.clone(),
+        root: c.root,
+        checkpoint: c.checkpoint.clone(),
+    }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "provenance-lock-workspace",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/cli",
+    "web"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "fetch-bundles": "node scripts/fetch-bundles.mjs"
+  }
+}

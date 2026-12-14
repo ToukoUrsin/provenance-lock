@@ -1,0 +1,21 @@
+[package]
+name = "verifier"
+description = "Shared Soroban contract that checks a GitHub Actions / Sigstore build attestation for a wasm hash."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true, features = ["alloc"] }
+lock-core = { workspace = true }
+provenance-lock = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils", "alloc"] }
+serde_json = "1"
+hex = "0.4"

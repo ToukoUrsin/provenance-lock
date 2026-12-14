@@ -1,0 +1,174 @@
+//! A fleet of contracts that all run one executable (CAP-85 `ExternalRef`), owned by this
+//! contract. The executable changes only through [`Fleet::upgrade`]: the admin's signature AND a
+//! GitHub Actions attestation that the shared verifier accepts under the fleet's policy, for a
+//! newer release tag. One transaction moves every member.
+//!
+//! Changing the policy itself is slow on purpose: the admin proposes, everyone can see it for
+//! `delay` ledgers, the guardian can cancel, and only then can anyone apply it. A stolen admin
+//! key therefore cannot quietly point the fleet at the thief's own repository.
+#![no_std]
+use provenance_lock::{require_newer, Bundle, Claims, LockError, Policy, VerifierClient, Version};
+use soroban_sdk::{
+    contract, contractimpl, contracttype, panic_with_error, symbol_short, Address, BytesN, ContractExecutable, ContractExecutableRef, Env, String, Vec,
+};
+
+pub const TAG: &str = "fleet";
+
+#[contracttype]
+#[derive(Clone)]
+enum Key {
+    Admin,
+    Guardian,
+    Verifier,
+    Policy,
+    Version,
+    Pending,
+    Delay,
+    Members,
+    Upgrades,
+}
+
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingPolicy {
+    pub policy: Policy,
+    /// First ledger at which `apply_policy` succeeds.
+    pub ready_at: u32,
+}
+
+fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, k: Key) -> T {
+    env.storage().instance().get(&k).unwrap()
+}
+
+fn bump(env: &Env) {
+    let max = env.storage().max_ttl();
+    env.storage().instance().extend_ttl(max / 2, max);
+}
+
+fn tag(env: &Env) -> String {
+    String::from_str(env, TAG)
+}
+
+#[contract]
+pub struct Fleet;
+
+#[contractimpl]
+impl Fleet {
+    pub fn __constructor(env: Env, admin: Address, guardian: Address, verifier: Address, policy: Policy, initial_wasm: BytesN<32>, delay_ledgers: u32) {
+        let s = env.storage().instance();
+        s.set(&Key::Admin, &admin);
+        s.set(&Key::Guardian, &guardian);
+        s.set(&Key::Verifier, &verifier);
+        s.set(&Key::Policy, &policy);
+        s.set(&Key::Delay, &delay_ledgers);
+        s.set(&Key::Version, &Version::NONE);
+        s.set(&Key::Members, &0u32);
+        s.set(&Key::Upgrades, &0u32);
+        env.executable_refs().set(&tag(&env), &initial_wasm);
+        bump(&env);
+    }
+
+    /// Deploys one member per salt. Members have no code of their own: they run whatever the
+    /// fleet's executable ref points at.
+    pub fn deploy_members(env: Env, salts: Vec<BytesN<32>>) -> Vec<Address> {
+        get::<Address>(&env, Key::Admin).require_auth();
+        let mut out = Vec::new(&env);
+        for salt in salts.iter() {
+            let a = env.deployer().with_current_contract(salt).deploy_contract(
+                ContractExecutable::ExternalRef(ContractExecutableRef { owner: env.current_contract_address(), tag: tag(&env) }),
+                (),
+            );
+            out.push_back(a);
+        }
+        let n: u32 = get(&env, Key::Members);
+        env.storage().instance().set(&Key::Members, &(n + out.len()));
+        env.events().publish((symbol_short!("members"),), out.len());
+        bump(&env);
+        out
+    }
+
+    /// Moves the whole fleet to `wasm_hash`. Needs the admin AND an attestation the verifier
+    /// accepts for a release tag newer than the installed one.
+    pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
+        get::<Address>(&env, Key::Admin).require_auth();
+        let policy: Policy = get(&env, Key::Policy);
+        let claims = VerifierClient::new(&env, &get(&env, Key::Verifier)).verify(&policy, &wasm_hash, &bundle);
+        require_newer(&env, &claims.version, Some(get(&env, Key::Version)));
+        env.executable_refs().set(&tag(&env), &wasm_hash);
+        env.storage().instance().set(&Key::Version, &claims.version);
+        let n: u32 = get(&env, Key::Upgrades);
+        env.storage().instance().set(&Key::Upgrades, &(n + 1));
+        env.events().publish((symbol_short!("upgraded"), claims.leaf_index), (wasm_hash, claims.git_ref.clone()));
+        bump(&env);
+        claims
+    }
+
+    /// Starts the waiting period for a new policy.
+    pub fn propose_policy(env: Env, policy: Policy) -> PendingPolicy {
+        get::<Address>(&env, Key::Admin).require_auth();
+        if env.storage().instance().has(&Key::Pending) {
+            panic_with_error!(&env, LockError::AlreadyPending);
+        }
+        let delay: u32 = get(&env, Key::Delay);
+        let p = PendingPolicy { policy, ready_at: env.ledger().sequence() + delay };
+        env.storage().instance().set(&Key::Pending, &p);
+        env.events().publish((symbol_short!("proposed"),), p.ready_at);
+        bump(&env);
+        p
+    }
+
+    /// Anyone can apply a proposed policy once its waiting period is over.
+    pub fn apply_policy(env: Env) -> Policy {
+        let p: PendingPolicy = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingPending));
+        if env.ledger().sequence() < p.ready_at {
+            panic_with_error!(&env, LockError::TooEarly);
+        }
+        env.storage().instance().set(&Key::Policy, &p.policy);
+        env.storage().instance().remove(&Key::Pending);
+        env.events().publish((symbol_short!("applied"),), ());
+        bump(&env);
+        p.policy
+    }
+
+    /// The guardian stops a proposed policy change.
+    pub fn cancel_policy(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        if !env.storage().instance().has(&Key::Pending) {
+            panic_with_error!(&env, LockError::NothingPending);
+        }
+        env.storage().instance().remove(&Key::Pending);
+        env.events().publish((symbol_short!("cancel"),), ());
+        bump(&env);
+    }
+
+    pub fn current(env: Env) -> BytesN<32> {
+        env.executable_refs().get(&tag(&env)).unwrap()
+    }
+    pub fn version(env: Env) -> Version {
+        get(&env, Key::Version)
+    }
+    pub fn policy(env: Env) -> Policy {
+        get(&env, Key::Policy)
+    }
+    pub fn pending(env: Env) -> Option<PendingPolicy> {
+        env.storage().instance().get(&Key::Pending)
+    }
+    pub fn members(env: Env) -> u32 {
+        get(&env, Key::Members)
+    }
+    pub fn upgrades(env: Env) -> u32 {
+        get(&env, Key::Upgrades)
+    }
+    pub fn admin(env: Env) -> Address {
+        get(&env, Key::Admin)
+    }
+    pub fn guardian(env: Env) -> Address {
+        get(&env, Key::Guardian)
+    }
+    pub fn verifier(env: Env) -> Address {
+        get(&env, Key::Verifier)
+    }
+}
+
+#[cfg(test)]
+mod test;

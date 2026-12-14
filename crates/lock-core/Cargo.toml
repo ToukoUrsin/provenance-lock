@@ -1,0 +1,15 @@
+[package]
+name = "lock-core"
+description = "no_std check of a GitHub Actions / Sigstore attestation bundle: Fulcio cert fields, DSSE signature, in-toto subject, Rekor body, inclusion proof and signed checkpoint."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dev-dependencies]
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "std"] }
+sha2 = "0.10"
+serde_json = "1"
+hex = "0.4"
