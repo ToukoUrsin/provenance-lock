@@ -385,7 +385,7 @@ export function App() {
       {nums.census?.live?.length > 0 && (
         <section className="panel">
           <h2>Who can lock their upgrades today</h2>
-          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds run on Stellar mainnet. Adding Provenance Lock needs no change to their release process.</p>
+          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds run on Stellar mainnet. Their release process already makes the proof; where a contract's upgrade is admin-gated, a Provenance Account as admin locks it without a code change.</p>
           <ul className="teams">
             {Object.entries((nums.census.live as { repo: string }[]).reduce((m: Record<string, number>, l) => ((m[l.repo] = (m[l.repo] ?? 0) + 1), m), {}))
               .sort((a, b) => b[1] - a[1])
