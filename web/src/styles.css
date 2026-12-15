@@ -154,3 +154,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wr
 .legacy-card b { font-size: 20px; }
 .panel code { font-family: var(--mono); font-size: 0.9em; background: #efede6; padding: 1px 5px; border-radius: 5px; }
 @media (max-width: 720px) { .legacy-card { grid-template-columns: 1fr 1fr; } }
+
+.reflector { margin-top: 18px; padding: 18px 20px; border-radius: 12px; background: #eef5f0; border: 1px solid #cfe2d6; }
+.reflector b { font-size: 18px; display: block; margin-bottom: 4px; color: var(--good); }
+.reflector p { margin: 0 0 10px; color: #3c4043; }

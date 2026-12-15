@@ -189,6 +189,17 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
         ))}
       </div>
       {result && <LegacyResult s={s} r={result} />}
+      {s?.reflector && (
+        <div className="reflector">
+          <b>A real project's contract, locked as-is</b>
+          <p>Reflector's own attested oracle release v{s.reflector.before} runs on testnet with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed.</p>
+          <div className="links">
+            <a className="tx" href={`${s.explorer}/contract/${s.reflector.oracle}`} target="_blank" rel="noreferrer">Oracle ↗</a>
+            <Tx s={s} hash={s.reflector.backdoor} label="Backdoor refused" />
+            <Tx s={s} hash={s.reflector.upgrade} label={`v${s.reflector.before} → v${s.reflector.after}`} />
+          </div>
+        </div>
+      )}
     </section>
   );
 }

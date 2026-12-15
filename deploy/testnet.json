@@ -262,5 +262,38 @@
   "allowed_fns": [
    "set_fee"
   ]
+ },
+ "reflector": {
+  "repo": "reflector-network/reflector-contract",
+  "account": "CCAUSFTOEU4OCLFXHLUIQEHWQVNSOQFJGUUIX6RMVH45HBYP5EE6WO3H",
+  "oracle": "CAX5G4RCMQYGKHLYHJKNRJ7A426WC246GLTSCOYCM5SACLLCIODM7CUR",
+  "v6": "8ecd1857496df2c15aaab4d18d2d7689542a62814245e9b2c613c609b86bd11c",
+  "v7": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439",
+  "txs": {
+   "account": "9b55c2727db7ae8a34ef2e73bf87c1a6e55e024b4b665c13655b6475e45537ff",
+   "oracle": "c1e5d034fb42d1d3cabd17d74411720effccec5b94f37cad98828d6631cc2e20",
+   "config": "9f0694e5607e21501c2d32f573647284b4d8603971f88ded6c8b84bab105833f"
+  },
+  "config_ok": true,
+  "version_before": 6,
+  "backdoor": {
+   "tx": "fd86cfb06c89123c1b0ae7b5bb403742d1b044ae452d61c8d100cfaae52fa421",
+   "ok": false,
+   "code": 31
+  },
+  "staged": {
+   "tx": "e6650365f80009e5015eaa06a73a24ab68cac44bcfeba8193cb5a0db5462a92d",
+   "ok": true
+  },
+  "guardian": {
+   "approve": true,
+   "reason": "6fece3b6efab3c855e920c450e3a2822f14df405 is a commit on the protected master branch.",
+   "commit": null
+  },
+  "upgrade": {
+   "tx": "7b156cc4ba9f3f41276979425401e93933593b8615361439ba0063fbd32c03c3",
+   "ok": true
+  },
+  "version_after": 7
  }
 }

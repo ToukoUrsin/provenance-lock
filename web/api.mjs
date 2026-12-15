@@ -138,6 +138,7 @@ async function freshState() {
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, installed: { tag: `v${v}`, commit: tagRef, workflow: '.github/workflows/release.yml' }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
     pending: pending ? { readyAt: pending.ready_at } : null, upgradeDelay: st.upgrade_delay ?? 0,
+    reflector: st.reflector ? { oracle: st.reflector.oracle, account: st.reflector.account, txs: st.reflector.txs, backdoor: st.reflector.backdoor?.tx, staged: st.reflector.staged?.tx, upgrade: st.reflector.upgrade?.tx, before: st.reflector.version_before, after: st.reflector.version_after } : null,
     legacy: st.legacy ? { contract: st.legacy.contract, account: st.legacy.account, delay: st.legacy.delay, allowed: st.legacy.allowed_fns, ...(await legacyState()) } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };

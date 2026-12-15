@@ -55,6 +55,16 @@ The demo runs it against an ordinary contract ([lock-demo-vault v2](https://gith
 
 Limit: the account records the release version it installed, so the very first staged release for a contract is compared with nothing; stage the version the contract already runs first if that matters.
 
+### A real project's contract, locked as-is: Reflector's price oracle
+
+Reflector's oracle ("pulse") contract upgrades through `update_contract(wasm_hash)` behind its admin, like most Soroban contracts. We deployed **Reflector's own attested release v6.0.1** (the exact wasm GitHub Actions built in [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), sha256 `8ecd1857496d…`) on testnet as [CAX5G4RC…](https://stellar.expert/explorer/testnet/contract/CAX5G4RCMQYGKHLYHJKNRJ7A426WC246GLTSCOYCM5SACLLCIODM7CUR), with a Provenance Account [CCAUSFTO…](https://stellar.expert/explorer/testnet/contract/CCAUSFTOEU4OCLFXHLUIQEHWQVNSOQFJGUUIX6RMVH45HBYP5EE6WO3H) as its admin. The account's policy is the one Reflector would use: their repository id, `refs/tags/v`, the `stellar-expert/soroban-build-workflow` they release with, GitHub-hosted runners; its allow-list holds Reflector's everyday admin calls (`config`, `set_price`, `add_assets`, …).
+
+- `config` (allow-listed) set the oracle up [9f0694e5…](https://stellar.expert/explorer/testnet/tx/9f0694e5607e21501c2d32f573647284b4d8603971f88ded6c8b84bab105833f).
+- A backdoor `update_contract` signed with the owner key fails: `#31` NotStaged [fd86cfb0…](https://stellar.expert/explorer/testnet/tx/fd86cfb06c89123c1b0ae7b5bb403742d1b044ae452d61c8d100cfaae52fa421).
+- **Reflector's real next release, v7.1.0** (sha256 `25fc306065cb…`) was staged with its GitHub attestation [e6650365…](https://stellar.expert/explorer/testnet/tx/e6650365f80009e5015eaa06a73a24ab68cac44bcfeba8193cb5a0db5462a92d), approved by the guardian (its commit is on Reflector's master branch), and installed [7b156cc4…](https://stellar.expert/explorer/testnet/tx/7b156cc4ba9f3f41276979425401e93933593b8615361439ba0063fbd32c03c3): `version()` went from 6 to 7.
+
+Not one line of Reflector's code changed. This is our own deployment of their open-source release on testnet, not theirs and not an endorsement.
+
 ## How this differs from SEP-55
 
 [SEP-55](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0055.md) (draft, "Contract Build Verification") uses the same GitHub attestations so that "anyone can verify and inspect the build pipeline that generated the WASM file" after deployment. That check runs off-chain, in explorers and scripts, and it changes nothing about who may upgrade. Provenance Lock moves the check into the contract and makes it a condition of the upgrade itself: without a valid attestation for the right repository, ref, workflow and artifact, the code cannot change, whoever signs. Teams that already follow SEP-55 already produce the proof the lock needs.
