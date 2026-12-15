@@ -12,4 +12,6 @@ Provenance Lock adds a second requirement a thief cannot meet from a laptop: new
 
 **Measured** (numbers.json): 533 of 533 real GitHub build attestations of Soroban release wasms from 66 repositories verify on-chain; 67,140 tampered and 1066 forged copies are all refused; one check costs 12.2% of a transaction's compute budget; 94 attested builds from 31 teams already run on mainnet.
 
+**Already deployed?** No code change: hand the contract's admin role to a Provenance Account, a custom account that signs upgrades only for staged, attested releases and refuses `set_admin`.
+
 **Use it:** one call in your upgrade function (`provenance_lock::require_attested_upgrade`), or own a CAP-85 fleet. Unlike SEP-55, which lets explorers check these attestations after deployment, the contract itself enforces them. Limits: it trusts GitHub, Fulcio and Rekor; it does not stop malicious code released through your own repository and workflow.

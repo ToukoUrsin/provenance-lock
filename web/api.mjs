@@ -8,7 +8,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
-import { demo, releases, versionOf, redeployFleet } from '../packages/cli/src/demo.mjs';
+import { demo, releases, versionOf, redeployFleet, demoRelease } from '../packages/cli/src/demo.mjs';
+import { legacyDemo } from '../packages/cli/src/account.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 let st = JSON.parse(await readFile(new URL('deploy/testnet.json', ROOT), 'utf8'));
@@ -105,6 +106,15 @@ async function state() {
   return within(freshState(), 25000, 'Reading testnet');
 }
 
+async function legacyState() {
+  try {
+    const [version, fee, admin] = await Promise.all([read(net, st.legacy.contract, 'version'), read(net, st.legacy.contract, 'fee'), read(net, st.legacy.contract, 'admin')]);
+    return { version: String(version), fee: Number(fee), admin: String(admin) };
+  } catch (e) {
+    return { error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 120) };
+  }
+}
+
 async function freshState() {
   const [version, current, exes, rels, pending, upgrades] = await Promise.all([
     read(net, st.fleet, 'version'),
@@ -125,7 +135,8 @@ async function freshState() {
     demoRepo: st.demo_repo, policy: { repoId: st.policy.repoId, refPrefix: st.policy.refPrefix, workflowPrefix: st.policy.workflowPrefix }, delayLedgers: st.delay_ledgers,
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, installed: { tag: `v${v}`, commit: tagRef, workflow: '.github/workflows/release.yml' }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
-    pending: pending ? { readyAt: pending.ready_at } : null, upgradeDelay: st.upgrade_delay ?? 0, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
+    pending: pending ? { readyAt: pending.ready_at } : null, upgradeDelay: st.upgrade_delay ?? 0,
+    legacy: st.legacy ? { contract: st.legacy.contract, account: st.legacy.account, delay: st.legacy.delay, allowed: st.legacy.allowed_fns, ...(await legacyState()) } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };
   stateCache = { at: Date.now(), value };
@@ -167,6 +178,12 @@ async function body(/** @type {import('node:http').IncomingMessage} */ req) {
   }
 }
 
+const LEGACY = { 'legacy-backdoor': 'backdoor', 'legacy-handover': 'handover', 'legacy-fee': 'fee', 'legacy-upgrade': 'upgrade' };
+const makeLegacy = () => (keys.admin && keys.guardian && st.legacy
+  ? legacyDemo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st,
+      (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2))
+  : null);
+const legacy = makeLegacy();
 const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', insider: 'attackInsider', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
 const COOLDOWN_MS = 3000;
 const running = new Set();
@@ -193,8 +210,9 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
     if (url.pathname === '/api/act' && req.method === 'POST') {
       if (!live) return send(res, 503, { error: 'This server has no testnet keys configured.' });
       const { kind } = await body(req);
+      const lfn = LEGACY[/** @type {keyof typeof LEGACY} */ (kind)];
       const fn = ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)];
-      if (!fn) return send(res, 400, { error: 'unknown action' });
+      if (!fn && !(lfn && legacy)) return send(res, 400, { error: 'unknown action' });
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
       if (running.has(ip)) return send(res, 429, { error: 'Your previous transaction is still running. Wait for its result.' });
       const wait = (lastByIp.get(ip) ?? 0) + COOLDOWN_MS - Date.now();
@@ -203,7 +221,7 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
         return send(res, 429, { error: `Try again in ${Math.ceil(wait / 1000)} s.`, retryAfter: Math.ceil(wait / 1000) });
       }
       running.add(ip);
-      const result = await serial(() => live[fn]()).finally(() => {
+      const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => {
         running.delete(ip);
         lastByIp.set(ip, Date.now());
       });

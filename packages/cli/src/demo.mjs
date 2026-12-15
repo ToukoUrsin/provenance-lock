@@ -81,7 +81,7 @@ const snap = existsSync(SNAP) ? JSON.parse(readFileSync(SNAP, 'utf8')) : null;
 const snapByTag = new Map((snap?.releases ?? []).map((/** @type {any} */ r) => [r.tag, r]));
 
 /** Release asset + packed bundle for a demo tag, from the snapshot (no API) or GitHub. */
-async function demoRelease(/** @type {string} */ repo, /** @type {string} */ tag) {
+export async function demoRelease(/** @type {string} */ repo, /** @type {string} */ tag) {
   const s = snap?.repo === repo ? snapByTag.get(tag) : null;
   if (s) {
     let bytes = null;

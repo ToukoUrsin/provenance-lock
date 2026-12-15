@@ -22,6 +22,7 @@ export type State = {
   canAct: boolean;
   resetting?: boolean;
   upgradeDelay: number;
+  legacy: { contract: string; account: string; delay: number; allowed: string[]; version?: string; fee?: number; admin?: string; error?: string } | null;
   numbers: Record<string, any>;
   log: { at: string; kind: string; tx?: string; error: string | null; ok: boolean; tag: string | null }[];
 };

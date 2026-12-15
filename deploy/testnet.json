@@ -23,7 +23,8 @@
   "verifier": "0add744de24c0ac6f99e58f24e57acc03563c495a9c3fa4a3ff00786d83f88eb",
   "fleet": "e942e68a6543404fb06669523e9204a25f04c84d49af68186c63662b0716976e",
   "backdoor": "c2331cd07659c022499fa7c125632feda813382f90e3fe32924a8dbbcbc71b6d",
-  "v1.0.0": "588e3d71cacd777c713e858e445d22ef8fcf87b14cd2cdafbc4197f5c5a83cca"
+  "v1.0.0": "588e3d71cacd777c713e858e445d22ef8fcf87b14cd2cdafbc4197f5c5a83cca",
+  "account": "eb5c8178f8d52facebd168711043f388bc8a38fac0ca26c7dabbbb826f6a77ae"
  },
  "txs": {
   "upload_verifier": "505ff3b9fe7c792ac56149e87b2c5b41983a2e3d0f01223acb2766e7955b7550",
@@ -244,5 +245,21 @@
   "CA66NQNQXEWELHREPDF6ZGSO7Q7LXXZWDZYOO42QJUUUYMVUU2KMZ3AP",
   "CDZFYOIH4WHE2UVUXPVPUCK44VWKFYVFD2FUW2WE4QB4VRV7YAI3H5HL",
   "CAEGTBJ5HDKUFNXB2G2ZELCQUZS5MFUBP3YHAZQL2OJFXYTBMIWG76CF"
- ]
+ ],
+ "legacy": {
+  "account": "CBXCE4ZZJU4MYUYYGMF6J37XNROENMXTNLAVWHLOFU35RG7TRUDQTVEQ",
+  "contract": "CBPD7AA6KOE3NYWAUNECP6RR3LRHNJNAJKYXXWHDMP6LCCBP6T2CS7O2",
+  "deployed_at": "2026-12-15T18:51:54.763Z",
+  "txs": {
+   "account": "990c889985935640cdd741017ac7edc31fcbedbcb98bc8ee0b1a6160fad5b769",
+   "contract": "ada0b8ed1d85d8a833a978dff34b695fab8f6fb63fdaeeb2c1b2fc677d75512c"
+  },
+  "delay": 2,
+  "upgrade_fns": [
+   "upgrade"
+  ],
+  "allowed_fns": [
+   "set_fee"
+  ]
+ }
 }

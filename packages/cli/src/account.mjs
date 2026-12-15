@@ -1,0 +1,154 @@
+// @ts-check
+/**
+ * Provenance Account client: sign calls as the account (its owner's ed25519 key signs the
+ * Soroban authorization payload) and run the demo against an ordinary upgradeable contract
+ * whose admin is the account.
+ */
+import { xdr, Address, Operation, TransactionBuilder, SorobanDataBuilder, rpc, BASE_FEE, scValToNative, nativeToScVal, authorizeEntry, humanizeEvents } from '@stellar/stellar-sdk';
+
+/** The account's own error code from a failed transaction's diagnostic events. */
+async function accountErrorCode(/** @type {any} */ net, /** @type {string} */ h) {
+  try {
+    const t = /** @type {any} */ (await net.server.getTransaction(h));
+    for (const ev of humanizeEvents(t.diagnosticEventsXdr ?? [])) {
+      for (const top of /** @type {any[]} */ (ev.topics ?? [])) if (top && top.type === 'contract' && typeof top.code === 'number') return top.code;
+    }
+  } catch {}
+  return null;
+}
+import { submit, contractErrorCode, call, hashScVal, bundleScVal, ledgerEntriesRaw, instanceExecutable, read, policyScVal } from './soroban.mjs';
+
+const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
+
+/** Sets the account's signature (its owner's ed25519 key over the auth payload) on entries that name it. */
+export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */ entries, /** @type {string} */ account, /** @type {any} */ ownerKp) {
+  const latest = (await net.server.getLatestLedger()).sequence;
+  const out = [];
+  for (const e of entries) {
+    if (e.credentials?.type === 'sorobanCredentialsSourceAccount') { out.push(e); continue; }
+    try {
+      out.push(await authorizeEntry(e, async (/** @type {any} */ _pre, /** @type {Uint8Array} */ payload) => ({
+        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(ownerKp.sign(Buffer.from(payload))) })]),
+        address: account,
+      }), latest + 100, net.passphrase, account));
+    } catch (err) {
+      if (String(err).includes('no credential node')) out.push(e); else throw err;
+    }
+  }
+  return out;
+}
+
+/** The nonce of the account's credential in a signed entry (for the nonce ledger key). */
+function nonceOf(/** @type {any} */ e) {
+  const v = e.credentials?.value ?? e.credentials;
+  return v?.nonce ?? v?.address?.nonce ?? v?.signers?.[0]?.nonce;
+}
+
+const instanceKey = (/** @type {string} */ id) =>
+  xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent }));
+const codeKey = (/** @type {string} */ hex) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hex, 'hex') }));
+
+/**
+ * Calls target.fn(args) with the account as the authorizing admin. If the account refuses, the
+ * call is still submitted (fixed footprint) so the refusal is a failed transaction on-chain.
+ * @returns {Promise<any>}
+ */
+export async function callAsAccount(/** @type {any} */ net, /** @type {any} */ feeKp, /** @type {any} */ ownerKp, /** @type {any} */ st, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args) {
+  const target = st.legacy.contract, account = st.legacy.account;
+  const src = await net.server.getAccount(feeKp.publicKey());
+  const op0 = Operation.invokeContractFunction({ contract: target, function: fn, args });
+  const rec = await net.server.simulateTransaction(new TransactionBuilder(src, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op0).setTimeout(60).build());
+  if (rpc.Api.isSimulationError(rec)) throw new Error(`recording simulation failed: ${rec.error}`);
+  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp);
+  const op = Operation.invokeContractFunction({ contract: target, function: fn, args, auth });
+  const tx = new TransactionBuilder(await net.server.getAccount(feeKp.publicKey()), { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(120).build();
+  const sim = await net.server.simulateTransaction(tx);
+  if (!rpc.Api.isSimulationError(sim)) {
+    const r = await submit(net, feeKp, op);
+    return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status };
+  }
+  const code = contractErrorCode(sim.error);
+  // Land the refusal: footprint = target (instance + code), account (instance + code + its Staged(target) key), nonce (rw).
+  const nonce = nonceOf(auth.find((/** @type {any} */ e) => e.credentials?.type !== 'sorobanCredentialsSourceAccount') ?? auth[0]);
+  const stagedKey = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(account).toScAddress(), key: xdr.ScVal.scvVec([sym('Staged'), new Address(target).toScVal()]), durability: xdr.ContractDataDurability.persistent }));
+  const nonceKey = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(account).toScAddress(), key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce })), durability: xdr.ContractDataDurability.temporary }));
+  const data = new SorobanDataBuilder()
+    .setFootprint([instanceKey(target), codeKey(await currentCode(net, target)), instanceKey(account), codeKey(st.wasm.account), stagedKey], [nonceKey])
+    .setResources(60_000_000, 60_000, 2_000).setResourceFee(20_000_000).build();
+  const r = await submit(net, feeKp, op, { sorobanData: data });
+  return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status, code: code ?? (await accountErrorCode(net, r.hash)), simError: String(sim.error).slice(0, 300) };
+}
+
+/** The wasm hash an ordinary contract runs now. */
+export async function currentCode(/** @type {any} */ net, /** @type {string} */ id) {
+  const [e] = await ledgerEntriesRaw(net, [instanceKey(id)]);
+  const x = instanceExecutable(e.data);
+  if (x.kind !== 'wasm') throw new Error('not a wasm contract');
+  return /** @type {string} */ (x.wasm);
+}
+
+/** #[contracttype] Rules for the account. */
+export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ upgradeFns, /** @type {string[]} */ allowedFns, /** @type {number} */ delay) {
+  const entries = { allowed_fns: xdr.ScVal.scvVec(allowedFns.map(sym)), delay: nativeToScVal(delay, { type: 'u32' }), policy: policyScVal(policy), upgrade_fns: xdr.ScVal.scvVec(upgradeFns.map(sym)) };
+  return xdr.ScVal.scvMap(Object.keys(entries).sort().map((k) => new xdr.ScMapEntry({ key: sym(k), val: /** @type {any} */ (entries)[k] })));
+}
+
+/** The demo's actions against the ordinary contract whose admin is the account. */
+export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases) {
+  const target = () => st.legacy.contract;
+  const version = async () => String(await read(net, target(), 'version'));
+  const why = (/** @type {any} */ r) => {
+    const name = r.code ? /** @type {any} */ (ACCOUNT_ERRORS)[r.code] ?? null : null;
+    return { ...r, error: name, why: name ? /** @type {any} */ (ACCOUNT_WHY)[name] : r.simError };
+  };
+  return {
+    version,
+    /** The stolen owner key asks the account to sign an upgrade to the backdoor. */
+    async backdoor() { return { kind: 'legacy-backdoor', ...why(await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(st.wasm.backdoor)])) }; },
+    /** The stolen owner key tries to hand the admin role to the thief. */
+    async handover() { return { kind: 'legacy-handover', ...why(await callAsAccount(net, ownerKp, ownerKp, st, 'set_admin', [new Address(ownerKp.publicKey()).toScVal()])) }; },
+    /** An everyday admin action on the allow-list. */
+    async fee() {
+      const fee = 10 + Math.floor(Math.random() * 40);
+      const r = await callAsAccount(net, ownerKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
+      return { kind: 'legacy-fee', fee, ...r };
+    },
+    /** The real way: stage the next attested release, wait out the veto window, upgrade. */
+    async upgrade() {
+      const cur = (await version()).split('.').map(Number);
+      const next = (await releases()).find((r) => r.v[0] > cur[0] || (r.v[0] === cur[0] && (r.v[1] > cur[1] || (r.v[1] === cur[1] && r.v[2] > cur[2]))));
+      if (!next) return { kind: 'legacy-upgrade', done: true, message: 'Every release is installed.' };
+      const { asset, packed } = await release(next.tag);
+      const { ensureWasm } = await import('./index.mjs');
+      await ensureWasm(net, ownerKp, await asset.load());
+      const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
+      if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
+      const readyAt = staged.value?.ready_at ?? 0;
+      for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
+      const r = await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
+      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, ...r, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
+    },
+  };
+}
+
+export const ACCOUNT_ERRORS = { 30: 'NotAllowed', 31: 'NotStaged', 32: 'TooEarly', 33: 'BadUpgradeCall', 34: 'NothingPending' };
+export const ACCOUNT_WHY = {
+  NotStaged: 'No attested release was staged for this code, so the account will not sign the upgrade.',
+  NotAllowed: 'Not on the account\'s allow-list: it never signs a hand-over of the admin role.',
+  TooEarly: 'The release is staged but its public veto window is still running.',
+};
+
+/** Stage a release on the account (owner-authorized self call). */
+export async function stageOnAccount(/** @type {any} */ net, /** @type {any} */ feeKp, /** @type {any} */ ownerKp, /** @type {any} */ st, /** @type {string} */ wasmHex, /** @type {any} */ packed) {
+  const account = st.legacy.account;
+  const args = [new Address(st.legacy.contract).toScVal(), hashScVal(wasmHex), bundleScVal(packed)];
+  const src = await net.server.getAccount(feeKp.publicKey());
+  const op0 = Operation.invokeContractFunction({ contract: account, function: 'stage_upgrade', args });
+  const rec = await net.server.simulateTransaction(new TransactionBuilder(src, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op0).setTimeout(60).build());
+  if (rpc.Api.isSimulationError(rec)) return { ok: false, error: String(rec.error).slice(0, 300), code: contractErrorCode(rec.error) };
+  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp);
+  const r = await submit(net, feeKp, Operation.invokeContractFunction({ contract: account, function: 'stage_upgrade', args, auth }));
+  return { ok: r.ok, tx: r.hash, explorer: r.explorer, value: r.value };
+}
+
+export { call, scValToNative, nativeToScVal };

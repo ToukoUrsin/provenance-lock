@@ -159,6 +159,56 @@ function VerifyRelease() {
   );
 }
 
+function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: (k: string) => void; result: any }) {
+  const L = s?.legacy;
+  if (!L) return null;
+  const buttons = [
+    { kind: 'legacy-backdoor', title: 'Install my backdoor', detail: 'Sign the upgrade with the stolen key.' },
+    { kind: 'legacy-handover', title: 'Make me the admin', detail: 'set_admin(thief), signed with the stolen key.' },
+    { kind: 'legacy-fee', title: 'Change the fee', detail: 'An everyday admin call on the allow-list.' },
+    { kind: 'legacy-upgrade', title: 'Ship the next release', detail: `Stage the attested build, wait ${L.delay} ledgers, upgrade.` },
+  ];
+  return (
+    <section className="panel" id="legacy">
+      <h2>Already deployed? No code change.</h2>
+      <p className="sub">Most upgradeable contracts check <code>admin.require_auth()</code>. Give the admin role to a Provenance Account and the admin's signature itself carries the rule.</p>
+      <div className="legacy-card">
+        <div><span className="muted">Ordinary contract</span><a className="tx" href={`${s!.explorer}/contract/${L.contract}`} target="_blank" rel="noreferrer">{short(L.contract, 5)} ↗</a></div>
+        <div><span className="muted">Runs</span><b>v{L.version ?? '…'}</b></div>
+        <div><span className="muted">Fee</span><b>{L.fee ?? '…'}</b></div>
+        <div><span className="muted">Admin</span><a className="tx" href={`${s!.explorer}/contract/${L.account}`} target="_blank" rel="noreferrer">Provenance Account {short(L.account, 4)} ↗</a></div>
+      </div>
+      <div className="attacks">
+        {buttons.map((b) => (
+          <button key={b.kind} className="attack" onClick={() => run(b.kind)} disabled={!!busy || !s?.canAct}>
+            <b>{busy === b.kind ? 'Sending…' : b.title}</b>
+            <span>{b.detail}</span>
+          </button>
+        ))}
+      </div>
+      {result && <LegacyResult s={s} r={result} />}
+    </section>
+  );
+}
+
+function LegacyResult({ s, r }: { s: State | null; r: any }) {
+  if (r.error && !r.kind) return <div className="result bad"><b>Could not run</b><p>{r.error}</p></div>;
+  if (r.done) return <div className="result"><b>Every release is installed</b><p>{r.message}</p></div>;
+  if (r.kind === 'legacy-fee')
+    return <div className={`result ${r.ok ? 'good' : 'bad'}`}><b>{r.ok ? `Fee set to ${r.fee}` : 'Refused'}</b><p>Allowed: the account signs everyday admin calls on its allow-list with the owner key.</p><div className="links"><Tx s={s} hash={r.tx} label="Transaction" /></div></div>;
+  if (r.kind === 'legacy-upgrade')
+    return r.ok
+      ? <div className="result good"><b>Upgraded to {r.tag}</b><p>The account checked GitHub's attestation when the release was staged, waited the veto window, then signed the contract's own upgrade call.</p><div className="links"><Tx s={s} hash={r.staged_tx} label="Staged" /><Tx s={s} hash={r.tx} label="Upgraded" /></div></div>
+      : <div className="result bad"><b>Could not upgrade</b><p>{r.staged?.error ?? r.simError ?? 'Unknown error'}</p></div>;
+  return (
+    <div className="result bad">
+      <b>The account refused to sign</b>
+      <p>{r.why}</p>
+      <div className="links"><span className="code">Error #{r.code} {r.error}</span><Tx s={s} hash={r.tx} label="Failed transaction" /></div>
+    </div>
+  );
+}
+
 function Check() {
   const [id, setId] = useState('');
   const [netw, setNetw] = useState('mainnet');
@@ -209,6 +259,7 @@ export function App() {
   const [rel, setRel] = useState<any>(null);
   const [flip, setFlip] = useState<{ from: string; to: string; at: number } | null>(null);
   const [stamp, setStamp] = useState(0);
+  const [lres, setLres] = useState<any>(null);
   const timer = useRef<number>(0);
 
   const load = async () => {
@@ -228,11 +279,15 @@ export function App() {
   const run = async (kind: string) => {
     if (busy) return;
     setBusy(kind);
+    const isL = kind.startsWith('legacy-');
     if (kind === 'release') setRel(null);
+    else if (isL) setLres(null);
     else setResult(null);
     try {
       const r = await act(kind);
-      if (kind === 'release') {
+      if (isL) {
+        setLres(r);
+      } else if (kind === 'release') {
         setRel(r);
         if (r.ok && s) setFlip({ from: s.version, to: r.tag.replace(/^v/, ''), at: performance.now() });
       } else {
@@ -244,7 +299,7 @@ export function App() {
       }
       await load();
     } catch (e: any) {
-      (kind === 'release' ? setRel : setResult)({ error: e.message });
+      (isL ? setLres : kind === 'release' ? setRel : setResult)({ error: e.message });
     } finally {
       setBusy('');
     }
@@ -314,6 +369,8 @@ export function App() {
         {s?.resetting && <p className="sub small">Every demo release is installed. A fresh fleet of {s.members.length} contracts on v1.0.0 is being deployed (about two minutes).</p>}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
       </section>
+
+      <Legacy s={s} busy={busy} run={run} result={lres} />
 
       <section className="panel facts">
         <h2>Measured</h2>

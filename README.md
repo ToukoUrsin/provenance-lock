@@ -43,6 +43,18 @@ The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/test
 
 Refusals are submitted on purpose (not just simulated), so each one is a failed transaction anyone can open on stellar.expert. "Verify any release" on the site runs the deployed verifier (as a simulation, no fee) on any public GitHub release you name.
 
+## Already deployed? Lock it without changing its code
+
+Most upgradeable Soroban contracts already look like this: `admin.require_auth()`, then `update_current_contract_wasm`. For those, nothing in the contract has to change. Hand its admin role to a **Provenance Account** ([contracts/provenance-account](contracts/provenance-account/src/lib.rs)), a Soroban custom account whose `__check_auth` decides what the admin signature may approve:
+
+- an upgrade call (`upgrade` by default) only for a wasm hash that was first **staged** on the account with a valid GitHub Actions attestation for a newer release, and only after the staging delay in which the guardian can `veto`;
+- a short allow-list of everyday admin calls (for example `set_fee`) with the owner's key;
+- nothing else: not `set_admin` (so a thief cannot take the role away from the account), not contract deployments, not any unlisted call.
+
+The demo runs it against an ordinary contract ([lock-demo-vault v2](https://github.com/ToukoUrsin/lock-demo-vault/blob/main/src/lib.rs): `upgrade`, `set_fee`, `set_admin`, all admin-only) deployed on testnet at [CBPD7AA6…](https://stellar.expert/explorer/testnet/contract/CBPD7AA6KOE3NYWAUNECP6RR3LRHNJNAJKYXXWHDMP6LCCBP6T2CS7O2) with the account [CBXCE4ZZ…](https://stellar.expert/explorer/testnet/contract/CBXCE4ZZJU4MYUYYGMF6J37XNROENMXTNLAVWHLOFU35RG7TRUDQTVEQ) as its admin. Signed with the account owner's key: the backdoor upgrade fails (`Error(Contract, #31)` NotStaged, inside `Error(Auth, InvalidAction)`) [effa84c4…](https://stellar.expert/explorer/testnet/tx/effa84c44e7a97840458106264bfcbf4472c9c02e1ac3a7fb7a95bb1f720c349), `set_admin(thief)` fails (`#30` NotAllowed) [96a61ec3…](https://stellar.expert/explorer/testnet/tx/96a61ec39b660c1c0917bd1dbcbc5b4d5aaf2c337393d03702b693ab1dd7ffc0), `set_fee` passes [dfeda81a…](https://stellar.expert/explorer/testnet/tx/dfeda81a995a5f4dba127612823161614f52ca1603e6e15a7dd30a8543827cc7), and the attested release v2.1.0 was staged [a479a1c6…](https://stellar.expert/explorer/testnet/tx/a479a1c697b00615e295cfb291c98cc5605b8e7530f12ab248286dd81ee0bd28) and installed after its delay [62aaab35…](https://stellar.expert/explorer/testnet/tx/62aaab35aad1ace81cc1cb29c1098b4e81c0442470575572f9d9800d798251b2).
+
+Limit: the account records the release version it installed, so the very first staged release for a contract is compared with nothing; stage the version the contract already runs first if that matters.
+
 ## How this differs from SEP-55
 
 [SEP-55](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0055.md) (draft, "Contract Build Verification") uses the same GitHub attestations so that "anyone can verify and inspect the build pipeline that generated the WASM file" after deployment. That check runs off-chain, in explorers and scripts, and it changes nothing about who may upgrade. Provenance Lock moves the check into the contract and makes it a condition of the upgrade itself: without a valid attestation for the right repository, ref, workflow and artifact, the code cannot change, whoever signs. Teams that already follow SEP-55 already produce the proof the lock needs.
@@ -126,9 +138,10 @@ cd web && npx vite build && cd .. && ADMIN_SECRET=... GUARDIAN_SECRET=... node w
 | `crates/provenance-lock` | Soroban types, `VerifierClient`, `require_attested_upgrade` |
 | `contracts/verifier` | the shared verifier contract; on-chain cost test |
 | `contracts/fleet` | CAP-85 fleet owner with timelocked policy; logic tests |
-| `contracts/locked-counter` | an ordinary upgradeable contract using the one-line lock |
+| `contracts/locked-counter` | an ordinary upgradeable contract using the one-call lock |
+| `contracts/provenance-account` | the custom account that locks already-deployed contracts (admin role hand-over) |
 | `contracts/demo-backdoor` | the attacker's laptop build used by the demo |
-| `packages/cli` | bundle packing, GitHub and Stellar RPC helpers, the `provenance-lock` CLI, the demo actions |
+| `packages/cli` | bundle packing, GitHub and Stellar RPC helpers, the `provenance-lock` CLI, account signing (`account.mjs`), the demo actions |
 | `web` | the demo site (React + a small Node API) |
 | `fixtures` | 374 real attestations and the Sigstore trust roots (trust.json) |
 
