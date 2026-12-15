@@ -1,0 +1,20 @@
+[package]
+name = "provenance-account"
+description = "A Soroban account to hand an existing contract's admin role to: it signs code upgrades only for attested releases, everyday admin calls only from an allow-list, and nothing else."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+provenance-lock = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"
