@@ -8,7 +8,8 @@ import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
-import { demo, releases, versionOf, redeployFleet, demoRelease } from '../packages/cli/src/demo.mjs';
+import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot } from '../packages/cli/src/demo.mjs';
+import { review } from '../packages/cli/src/guardian.mjs';
 import { legacyDemo } from '../packages/cli/src/account.mjs';
 
 const ROOT = new URL('../', import.meta.url);
@@ -28,6 +29,7 @@ async function loadIndex() {
     if (!index.has(j.wasm_sha256)) index.set(j.wasm_sha256, { repo: j.repo, release: j.release, asset: j.asset });
     if (!foreign && j.repo === 'reflector-network/reflector-contract') foreign = j;
   }
+  for (const r of demoSnapshot?.releases ?? []) if (!index.has(r.sha256)) index.set(r.sha256, { repo: demoSnapshot.repo, release: r.tag, asset: r.asset });
   live = makeLive();
 }
 
@@ -178,10 +180,10 @@ async function body(/** @type {import('node:http').IncomingMessage} */ req) {
   }
 }
 
-const LEGACY = { 'legacy-backdoor': 'backdoor', 'legacy-handover': 'handover', 'legacy-fee': 'fee', 'legacy-upgrade': 'upgrade' };
+const LEGACY = { 'legacy-insider': 'insider', 'legacy-backdoor': 'backdoor', 'legacy-handover': 'handover', 'legacy-fee': 'fee', 'legacy-upgrade': 'upgrade' };
 const makeLegacy = () => (keys.admin && keys.guardian && st.legacy
   ? legacyDemo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st,
-      (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2))
+      (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2), (tag) => review(st.demo_repo, tag, demoSnapshot))
   : null);
 const legacy = makeLegacy();
 const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', insider: 'attackInsider', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };

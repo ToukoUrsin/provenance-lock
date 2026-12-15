@@ -7,7 +7,7 @@ type Attack = { kind: string; title: string; detail: (s: State | null) => string
 const ATTACKS: Attack[] = [
   { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
   { kind: 'forge', title: "Forge GitHub's certificate", detail: () => 'A look-alike certificate: your own key, every GitHub field copied.' },
-  { kind: 'insider', title: 'Push a release from a hacked laptop', detail: (s) => `A genuine build of the next tag. It waits ${s?.upgradeDelay ?? 2} ledgers in public; the guardian vetoes it.` },
+  { kind: 'insider', title: 'Push a release from a hacked laptop', detail: () => 'Tag v99.0.0 on an unmerged commit. GitHub really builds and attests it.' },
   { kind: 'foreign', title: 'Borrow a real proof', detail: (s) => `A genuine GitHub attestation, from ${s?.foreign?.repo ?? 'another project'}.` },
   { kind: 'downgrade', title: 'Roll back to v1.0.0', detail: () => 'A genuine older release, the kind with a known bug.' },
   { kind: 'policy', title: 'Change the rules', detail: () => 'Point the lock at your own repository.' },
@@ -80,8 +80,8 @@ function Result({ s, r }: { s: State | null; r: any }) {
   if (r.kind === 'insider')
     return (
       <div className="result wait">
-        <b>Genuine release, stopped by the guardian</b>
-        <p>The tag {r.tag} really was built and attested, so the fleet accepted it, but only as a staged upgrade that waits {r.delay_ledgers} ledgers in public. The guardian vetoed it before it could run. (This demo uses a 10-second delay and holds the guardian key; in real use the delay is hours to a day and the guardian is another person or a multisig.)</p>
+        <b>Genuine build, vetoed by the guardian</b>
+        <p>GitHub really built and attested {r.tag}, so the fleet accepted it, but only as a staged upgrade that waits {r.delay_ledgers} ledgers in public. The guardian bot checked the release: {r.guardian?.reason} It vetoed. (Here the server runs the guardian with a testnet key; in real use it is a separate key and service.)</p>
         <div className="links"><Tx s={s} hash={r.staged?.tx} label="Staged" /><Tx s={s} hash={r.vetoed?.tx} label="Vetoed" /></div>
       </div>
     );
@@ -105,6 +105,7 @@ function Release({ s, r }: { s: State | null; r: any }) {
     { k: 'Built by GitHub Actions', v: `commit ${short(c.commit ?? '', 4)} · ${c.runner ?? ''} runner`, href: `https://github.com/${s?.demoRepo}/commit/${c.commit}` },
     { k: 'In the public log', v: r.rekor_index ? `Rekor entry ${r.rekor_index}` : 'Rekor', href: r.rekor_index ? `https://search.sigstore.dev/?logIndex=${r.rekor_index}` : undefined },
     ...(r.staged_tx ? [{ k: 'Checked and staged', v: `waited ${r.delay_ledgers} ledgers for a veto`, href: s ? `${s.explorer}/tx/${r.staged_tx}` : undefined }] : []),
+    ...(r.guardian ? [{ k: 'Guardian approved', v: r.guardian.reason, href: undefined }] : []),
     { k: 'Installed', v: `one transaction, ${s?.members.length ?? 200} contracts`, href: s ? `${s.explorer}/tx/${r.tx}` : undefined },
   ];
   return (
@@ -164,6 +165,7 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
   if (!L) return null;
   const buttons = [
     { kind: 'legacy-backdoor', title: 'Install my backdoor', detail: 'Sign the upgrade with the stolen key.' },
+    { kind: 'legacy-insider', title: 'Push from a hacked laptop', detail: 'Stage v99.0.0, an unmerged but attested build.' },
     { kind: 'legacy-handover', title: 'Make me the admin', detail: 'set_admin(thief), signed with the stolen key.' },
     { kind: 'legacy-fee', title: 'Change the fee', detail: 'An everyday admin call on the allow-list.' },
     { kind: 'legacy-upgrade', title: 'Ship the next release', detail: `Stage the attested build, wait ${L.delay} ledgers, upgrade.` },
@@ -196,9 +198,11 @@ function LegacyResult({ s, r }: { s: State | null; r: any }) {
   if (r.done) return <div className="result"><b>Every release is installed</b><p>{r.message}</p></div>;
   if (r.kind === 'legacy-fee')
     return <div className={`result ${r.ok ? 'good' : 'bad'}`}><b>{r.ok ? `Fee set to ${r.fee}` : 'Refused'}</b><p>Allowed: the account signs everyday admin calls on its allow-list with the owner key.</p><div className="links"><Tx s={s} hash={r.tx} label="Transaction" /></div></div>;
+  if (r.kind === 'legacy-insider')
+    return <div className="result wait"><b>Staged, then vetoed by the guardian</b><p>The account accepted the attested build {r.tag} only as a staged upgrade. {r.guardian?.reason}</p><div className="links"><Tx s={s} hash={r.staged?.tx} label="Staged" /><Tx s={s} hash={r.vetoed?.tx} label="Vetoed" /></div></div>;
   if (r.kind === 'legacy-upgrade')
     return r.ok
-      ? <div className="result good"><b>Upgraded to {r.tag}</b><p>The account checked GitHub's attestation when the release was staged, waited the veto window, then signed the contract's own upgrade call.</p><div className="links"><Tx s={s} hash={r.staged_tx} label="Staged" /><Tx s={s} hash={r.tx} label="Upgraded" /></div></div>
+      ? <div className="result good"><b>Upgraded to {r.tag}</b><p>The account checked GitHub's attestation when the release was staged; the guardian approved it ({r.guardian?.reason}); after the veto window the account signed the contract's own upgrade call.</p><div className="links"><Tx s={s} hash={r.staged_tx} label="Staged" /><Tx s={s} hash={r.tx} label="Upgraded" /></div></div>
       : <div className="result bad"><b>Could not upgrade</b><p>{r.staged?.error ?? r.simError ?? 'Unknown error'}</p></div>;
   return (
     <div className="result bad">

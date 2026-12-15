@@ -9,6 +9,8 @@ import { gh } from './github.mjs';
 import { releaseAsset, bundleFor, ensureWasm, upgradeOp } from './index.mjs';
 import { submit, simulate, read, call, policyScVal, contractErrorCode, ERRORS, hashScVal, bundleScVal } from './soroban.mjs';
 import { packedFromJson, subjects } from './pack.mjs';
+import { review } from './guardian.mjs';
+export { snapRef as demoSnapshot };
 import { generateKeyPairSync, sign as nodeSign, X509Certificate } from 'node:crypto';
 import { repoId } from './github.mjs';
 
@@ -78,6 +80,7 @@ export const versionOf = (/** @type {any} */ v) => `${v.major}.${v.minor}.${v.pa
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 const SNAP = new URL('../../../fixtures/demo/releases.json', import.meta.url);
 const snap = existsSync(SNAP) ? JSON.parse(readFileSync(SNAP, 'utf8')) : null;
+const snapRef = snap;
 const snapByTag = new Map((snap?.releases ?? []).map((/** @type {any} */ r) => [r.tag, r]));
 
 /** Release asset + packed bundle for a demo tag, from the snapshot (no API) or GitHub. */
@@ -103,7 +106,7 @@ const relCache = new Map();
 export async function releases(/** @type {string} */ repo) {
   if (snap?.repo === repo) {
     const parse = (/** @type {string} */ t) => (/^v(\d+)\.(\d+)\.(\d+)$/.exec(t) ?? []).slice(1).map(Number);
-    return snap.releases.filter((/** @type {any} */ r) => parse(r.tag).length === 3).map((/** @type {any} */ r) => ({ tag: r.tag, v: parse(r.tag) }))
+    return snap.releases.filter((/** @type {any} */ r) => parse(r.tag).length === 3 && r.on_main !== false).map((/** @type {any} */ r) => ({ tag: r.tag, v: parse(r.tag) }))
       .sort((/** @type {any} */ a, /** @type {any} */ b) => a.v[0] - b.v[0] || a.v[1] - b.v[1] || a.v[2] - b.v[2]);
   }
   const hit = relCache.get(repo);
@@ -201,6 +204,11 @@ export function demo(net, admin, guardian, st, data) {
       if (!r.ok) return { ok: false, tx: r.hash, explorer: r.explorer, tag: next.tag };
       let exec = null;
       const delay = st.upgrade_delay ?? 0;
+      const g = await review(repo, next.tag, snapRef);
+      if (delay > 0 && !g.approve) {
+        const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
+        return { ok: false, vetoed: { tx: v.hash, explorer: v.explorer }, guardian: g, tag: next.tag, staged_tx: r.hash };
+      }
       if (delay > 0) {
         // Staged: wait out the (short, demo) delay in which a guardian could veto, then run it.
         const s = await read(net, st.fleet, 'staged');
@@ -209,19 +217,20 @@ export function demo(net, admin, guardian, st, data) {
       }
       return {
         ok: exec ? exec.ok : r.ok, tx: exec ? exec.hash : r.hash, explorer: exec ? exec.explorer : r.explorer, staged_tx: exec ? r.hash : null, delay_ledgers: delay,
-        tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value,
+        tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value, guardian: g,
       };
     },
-    /** A developer's laptop is compromised and pushes a release tag: a genuine attestation, staged, then vetoed. */
+    /** A developer's laptop is compromised and pushes a release tag from an unmerged commit (v99.0.0): GitHub builds and attests it, the fleet stages it, the guardian reviews it and vetoes. */
     async attackInsider() {
       await clearStaged();
-      const next = await nextRelease();
-      if (!next) return { kind: 'insider', skipped: true, message: 'Every demo release is installed; a fresh fleet is being deployed.' };
       if (!(st.upgrade_delay > 0)) return { kind: 'insider', skipped: true, message: 'This fleet has no upgrade delay.' };
-      await ensureWasm(net, admin, await next.asset.load());
-      const r = await submit(net, admin, upgradeOp(st.fleet, next.asset.sha256, next.packed));
-      const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
-      return { kind: 'insider', tag: next.tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, vetoed: { tx: v.hash, explorer: v.explorer, ok: v.ok }, delay_ledgers: st.upgrade_delay };
+      const tag = 'v99.0.0';
+      const { asset, packed } = await demoRelease(repo, tag);
+      await ensureWasm(net, admin, await asset.load());
+      const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
+      const g = await review(repo, tag, snapRef);
+      const v = g.approve ? null : await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
+      return { kind: 'insider', tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, guardian: g, vetoed: v ? { tx: v.hash, explorer: v.explorer, ok: v.ok } : null, delay_ledgers: st.upgrade_delay };
     },
     /** The admin key installs a laptop build, with the real attestation of the installed release. */
     async attackBackdoor() {

@@ -88,13 +88,13 @@ export async function currentCode(/** @type {any} */ net, /** @type {string} */ 
 }
 
 /** #[contracttype] Rules for the account. */
-export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ upgradeFns, /** @type {string[]} */ allowedFns, /** @type {number} */ delay) {
-  const entries = { allowed_fns: xdr.ScVal.scvVec(allowedFns.map(sym)), delay: nativeToScVal(delay, { type: 'u32' }), policy: policyScVal(policy), upgrade_fns: xdr.ScVal.scvVec(upgradeFns.map(sym)) };
+export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ upgradeFns, /** @type {string[]} */ allowedFns, /** @type {number} */ delay, /** @type {number} */ rulesDelay) {
+  const entries = { allowed_fns: xdr.ScVal.scvVec(allowedFns.map(sym)), delay: nativeToScVal(delay, { type: 'u32' }), policy: policyScVal(policy), rules_delay: nativeToScVal(rulesDelay, { type: 'u32' }), upgrade_fns: xdr.ScVal.scvVec(upgradeFns.map(sym)) };
   return xdr.ScVal.scvMap(Object.keys(entries).sort().map((k) => new xdr.ScMapEntry({ key: sym(k), val: /** @type {any} */ (entries)[k] })));
 }
 
 /** The demo's actions against the ordinary contract whose admin is the account. */
-export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases) {
+export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases, /** @type {(tag: string) => Promise<{approve: boolean, reason: string}>} */ reviewTag) {
   const target = () => st.legacy.contract;
   const version = async () => String(await read(net, target(), 'version'));
   const why = (/** @type {any} */ r) => {
@@ -113,6 +113,19 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       const r = await callAsAccount(net, ownerKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
       return { kind: 'legacy-fee', fee, ...r };
     },
+    /** A hacked laptop pushes v99.0.0 from an unmerged commit: attested, staged, reviewed, vetoed. */
+    async insider() {
+      const s0 = await read(net, st.legacy.account, 'staged', [new Address(target()).toScVal()]).catch(() => null);
+      if (s0) await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
+      const { asset, packed } = await release('v99.0.0');
+      const { ensureWasm } = await import('./index.mjs');
+      await ensureWasm(net, ownerKp, await asset.load());
+      const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
+      if (!staged.ok) return { kind: 'legacy-insider', ok: false, staged };
+      const g = await reviewTag('v99.0.0');
+      const v = g.approve ? null : await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
+      return { kind: 'legacy-insider', tag: 'v99.0.0', staged: { tx: staged.tx }, guardian: g, vetoed: v ? { tx: v.hash, ok: v.ok } : null };
+    },
     /** The real way: stage the next attested release, wait out the veto window, upgrade. */
     async upgrade() {
       const cur = (await version()).split('.').map(Number);
@@ -121,12 +134,16 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       const { asset, packed } = await release(next.tag);
       const { ensureWasm } = await import('./index.mjs');
       await ensureWasm(net, ownerKp, await asset.load());
+      const s0 = await read(net, st.legacy.account, 'staged', [new Address(target()).toScVal()]).catch(() => null);
+      if (s0) await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
       const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
       if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
+      const g = await reviewTag(next.tag);
+      if (!g.approve) { const v = await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal())); return { kind: 'legacy-upgrade', ok: false, guardian: g, vetoed: { tx: v.hash } }; }
       const readyAt = staged.value?.ready_at ?? 0;
       for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
       const r = await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
-      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, ...r, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
+      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
     },
   };
 }

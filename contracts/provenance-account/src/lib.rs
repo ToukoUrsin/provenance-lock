@@ -36,6 +36,8 @@ pub enum AccountError {
     BadUpgradeCall = 33,
     /// Nothing is pending.
     NothingPending = 34,
+    /// A rules change is already pending.
+    AlreadyPending = 35,
 }
 
 #[contracttype]
@@ -59,8 +61,10 @@ pub struct Rules {
     pub upgrade_fns: Vec<Symbol>,
     /// Everyday admin functions the owner may call directly (`set_fee`).
     pub allowed_fns: Vec<Symbol>,
-    /// Ledgers a staged upgrade (and a rules change) waits; the guardian can veto meanwhile.
+    /// Ledgers a staged upgrade waits; the guardian can veto meanwhile.
     pub delay: u32,
+    /// Ledgers a change of these rules waits (should be much longer than `delay`).
+    pub rules_delay: u32,
 }
 
 #[contracttype]
@@ -108,6 +112,20 @@ pub struct UpgradeSigned {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RulesProposed {
     pub ready_at: u32,
+    pub allowed_fns: Vec<Symbol>,
+    pub upgrade_fns: Vec<Symbol>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RulesApplied {
+    pub allowed_fns: Vec<Symbol>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RulesCancelled {
+    pub ready_at: u32,
 }
 
 fn bump(env: &Env) {
@@ -154,13 +172,17 @@ impl ProvenanceAccount {
         let s: Staged = env.storage().persistent().get(&Key::Staged(target.clone())).unwrap_or_else(|| panic_with_error!(&env, AccountError::NotStaged));
         env.storage().persistent().remove(&Key::Staged(target.clone()));
         UpgradeVetoed { target, wasm_hash: s.wasm_hash }.publish(&env);
+        bump(&env);
     }
 
     pub fn propose_rules(env: Env, new_rules: Rules) -> PendingRules {
         env.current_contract_address().require_auth();
-        let p = PendingRules { rules: new_rules, ready_at: env.ledger().sequence() + rules(&env).delay.max(1) };
+        if env.storage().instance().has(&Key::Pending) {
+            panic_with_error!(&env, AccountError::AlreadyPending);
+        }
+        let p = PendingRules { rules: new_rules, ready_at: env.ledger().sequence() + rules(&env).rules_delay.max(1) };
         env.storage().instance().set(&Key::Pending, &p);
-        RulesProposed { ready_at: p.ready_at }.publish(&env);
+        RulesProposed { ready_at: p.ready_at, allowed_fns: p.rules.allowed_fns.clone(), upgrade_fns: p.rules.upgrade_fns.clone() }.publish(&env);
         bump(&env);
         p
     }
@@ -172,12 +194,21 @@ impl ProvenanceAccount {
         }
         env.storage().instance().set(&Key::Rules, &p.rules);
         env.storage().instance().remove(&Key::Pending);
+        RulesApplied { allowed_fns: p.rules.allowed_fns }.publish(&env);
+        bump(&env);
     }
 
     pub fn cancel_rules(env: Env) {
         let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
         g.require_auth();
+        let p: PendingRules = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, AccountError::NothingPending));
         env.storage().instance().remove(&Key::Pending);
+        RulesCancelled { ready_at: p.ready_at }.publish(&env);
+        bump(&env);
+    }
+
+    pub fn pending_rules(env: Env) -> Option<PendingRules> {
+        env.storage().instance().get(&Key::Pending)
     }
 
     pub fn staged(env: Env, target: Address) -> Option<Staged> {

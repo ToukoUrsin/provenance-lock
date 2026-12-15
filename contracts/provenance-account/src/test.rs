@@ -51,6 +51,7 @@ fn setup() -> T {
         upgrade_fns: vec![&env, Symbol::new(&env, "upgrade")],
         allowed_fns: vec![&env, Symbol::new(&env, "set_fee")],
         delay: 10,
+        rules_delay: 1000,
     };
     let acc = env.register(ProvenanceAccount, (BytesN::from_array(&env, &key.verifying_key().to_bytes()), Address::generate(&env), fake.clone(), rules));
     let client = ProvenanceAccountClient::new(&env, &acc);
@@ -137,4 +138,21 @@ fn a_wrong_owner_signature_fails() {
     let sig = OwnerSignature { signature: BytesN::from_array(&t.env, &other.sign(&payload.to_array()).to_bytes()) };
     let ctx = Context::Contract(ContractContext { contract: t.target.clone(), fn_name: Symbol::new(&t.env, "set_fee"), args: vec![&t.env, 1u32.into_val(&t.env)] });
     assert!(t.env.try_invoke_contract_check_auth::<AccountError>(&t.acc, &payload, sig.into_val(&t.env), &vec![&t.env, ctx]).is_err());
+}
+
+#[test]
+fn rules_change_waits_the_long_delay_and_cannot_be_overwritten() {
+    let t = setup();
+    t.env.mock_all_auths();
+    let mut r = t.client.rules();
+    r.allowed_fns.push_back(Symbol::new(&t.env, "set_admin"));
+    t.client.propose_rules(&r);
+    assert!(t.client.try_propose_rules(&r).is_err());
+    t.env.ledger().with_mut(|l| l.sequence_number += 999);
+    assert!(t.client.try_apply_rules().is_err());
+    t.client.cancel_rules();
+    assert_eq!(t.client.pending_rules(), None);
+    t.env.set_auths(&[]);
+    let thief = Address::generate(&t.env);
+    assert_eq!(call(&t, "set_admin", vec![&t.env, thief.into_val(&t.env)]), Err(AccountError::NotAllowed));
 }
