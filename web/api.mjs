@@ -55,10 +55,15 @@ let chain = Promise.resolve();
 let queued = 0;
 const lastByIp = new Map();
 const log = [];
+/** Rejects after ms (a stuck RPC or GitHub call must never freeze the queue). */
+const within = (/** @type {Promise<any>} */ p, /** @type {number} */ ms, /** @type {string} */ what) =>
+  Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(`${what} took too long; try again.`), { status: 504 })), ms))]);
+
 function serial(/** @type {() => Promise<any>} */ fn) {
   if (queued >= 4) return Promise.reject(Object.assign(new Error('Busy: a few transactions are already running. Try again in a minute.'), { status: 429 }));
   queued++;
-  const p = chain.then(fn, fn);
+  const run = () => within(fn(), 150000, 'The transaction');
+  const p = chain.then(run, run);
   chain = p.catch(() => {}).finally(() => queued--);
   return p;
 }
@@ -82,6 +87,10 @@ const tagCommits = new Map();
 /** The commit a release tag points at (immutable, cached). */
 async function tagCommit(/** @type {string} */ tag) {
   if (tagCommits.has(tag)) return tagCommits.get(tag);
+  const snapPath = new URL('fixtures/demo/releases.json', ROOT);
+  const snap = existsSync(snapPath) ? JSON.parse(await readFile(snapPath, 'utf8')) : null;
+  const hit = snap?.releases?.find((/** @type {any} */ x) => x.tag === tag);
+  if (hit?.commit) return hit.commit;
   const { gh } = await import('../packages/cli/src/github.mjs');
   const r = await gh(`/repos/${st.demo_repo}/commits/${tag}`).catch(() => null);
   const sha = r?.sha ?? null;
@@ -92,6 +101,11 @@ async function tagCommit(/** @type {string} */ tag) {
 let stateCache = { at: 0, value: null };
 async function state() {
   if (stateCache.value && Date.now() - stateCache.at < 8000) return stateCache.value;
+  if (stateCache.value) return within(freshState(), 12000, 'Reading testnet').catch(() => stateCache.value);
+  return within(freshState(), 25000, 'Reading testnet');
+}
+
+async function freshState() {
   const [version, current, exes, rels, pending, upgrades] = await Promise.all([
     read(net, st.fleet, 'version'),
     read(net, st.fleet, 'current'),
@@ -169,11 +183,12 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       return send(res, 200, await check(url.searchParams.get('id') ?? '', which));
     }
     if (url.pathname === '/api/verify') {
+      // (the verify itself is bounded below)
       if (!live) return send(res, 503, { error: 'Not ready yet, try again in a second.' });
       const r = url.searchParams.get('repo') ?? '';
       const tag = url.searchParams.get('tag') ?? '';
       if (!r || !tag) return send(res, 400, { error: 'Give a repository (owner/name) and a release tag.' });
-      return send(res, 200, await live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined));
+      return send(res, 200, await within(live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined), 60000, 'Verifying'));
     }
     if (url.pathname === '/api/act' && req.method === 'POST') {
       if (!live) return send(res, 503, { error: 'This server has no testnet keys configured.' });

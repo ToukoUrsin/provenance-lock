@@ -12,7 +12,16 @@ export * from './soroban.mjs';
 export * from './trust.mjs';
 
 /** A release asset's bytes, checked against GitHub's own digest. */
+const assetCache = new Map();
+const bundleCache = new Map();
+
 export async function releaseAsset(/** @type {string} */ repo, /** @type {string} */ tag, name = 'vault.wasm') {
+  const k = `${repo}@${tag}/${name}`;
+  if (!assetCache.has(k)) assetCache.set(k, releaseAssetUncached(repo, tag, name).catch((e) => { assetCache.delete(k); throw e; }));
+  return assetCache.get(k);
+}
+
+async function releaseAssetUncached(/** @type {string} */ repo, /** @type {string} */ tag, name = 'vault.wasm') {
   const rel = await gh(`/repos/${repo}/releases/tags/${tag}`);
   const a = rel?.assets?.find((/** @type {any} */ x) => x.name === name);
   if (!a) throw new Error(`${repo} ${tag} has no asset ${name}`);
@@ -24,6 +33,12 @@ export async function releaseAsset(/** @type {string} */ repo, /** @type {string
 
 /** The packed attestation GitHub holds for this wasm in this repo (first one with a Rekor proof). */
 export async function bundleFor(/** @type {string} */ repo, /** @type {string} */ sha256) {
+  const k = `${repo}:${sha256}`;
+  if (!bundleCache.has(k)) bundleCache.set(k, bundleForUncached(repo, sha256).catch((e) => { bundleCache.delete(k); throw e; }));
+  return bundleCache.get(k);
+}
+
+async function bundleForUncached(/** @type {string} */ repo, /** @type {string} */ sha256) {
   const errors = [];
   for (const b of await attestations(repo, sha256)) {
     try {

@@ -16,7 +16,7 @@ export async function gh(path, o = {}) {
       },
     });
     if (res.status === 404) return null;
-    if ((res.status === 403 || res.status === 429) && attempt < 4) {
+    if ((res.status === 403 || res.status === 429) && attempt < Number(process.env.GH_RETRIES ?? 4)) {
       const reset = Number(res.headers.get('x-ratelimit-reset') ?? 0) * 1000;
       const wait = Math.min(Math.max(reset - Date.now(), 2000), 65000);
       await new Promise((r) => setTimeout(r, wait));

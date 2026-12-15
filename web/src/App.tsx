@@ -358,7 +358,7 @@ export function App() {
 
       <section className="panel">
         <h2>Lock your own contract</h2>
-        <p className="sub">One line in your upgrade function, after your admin check.</p>
+        <p className="sub">One call in your upgrade function, after your admin check.</p>
         <pre className="snippet">{`provenance_lock::require_attested_upgrade(&env, &verifier, &policy, &wasm_hash, &bundle);`}</pre>
         <p className="sub small">Or own a CAP-85 fleet: every member follows one executable that changes only through this check. <a href={REPO_URL} target="_blank" rel="noreferrer">How it works ↗</a></p>
       </section>

@@ -74,7 +74,46 @@ export async function redeployFleet(/** @type {any} */ net, /** @type {any} */ a
 export const versionOf = (/** @type {any} */ v) => `${v.major}.${v.minor}.${v.patch}`;
 
 /** Release tags of the demo repo that carry vault.wasm, oldest first. */
+/** Offline snapshot of the demo repo's releases (scripts/snapshot-demo.mjs), so the server needs no GitHub API. */
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
+const SNAP = new URL('../../../fixtures/demo/releases.json', import.meta.url);
+const snap = existsSync(SNAP) ? JSON.parse(readFileSync(SNAP, 'utf8')) : null;
+const snapByTag = new Map((snap?.releases ?? []).map((/** @type {any} */ r) => [r.tag, r]));
+
+/** Release asset + packed bundle for a demo tag, from the snapshot (no API) or GitHub. */
+async function demoRelease(/** @type {string} */ repo, /** @type {string} */ tag) {
+  const s = snap?.repo === repo ? snapByTag.get(tag) : null;
+  if (s) {
+    let bytes = null;
+    const asset = { sha256: s.sha256, url: s.asset_url, tag, get bytes() { return bytes; }, async load() { bytes = Buffer.from(await (await fetch(s.asset_url)).arrayBuffer()); return bytes; } };
+    return { asset, packed: packedFromJson(s.packed), commit: s.commit };
+  }
+  const a = await releaseAsset(repo, tag);
+  return { asset: { ...a, async load() { return a.bytes; } }, packed: await bundleFor(repo, a.sha256), commit: null };
+}
+
+/** Known public attestations (fixtures/bundles) by repo and release tag, for verify without the API. */
+const FIX = new URL('../../../fixtures/bundles/', import.meta.url);
+const fixByRelease = new Map();
+if (existsSync(FIX)) for (const n of readdirSync(FIX)) {
+  try { const j = JSON.parse(readFileSync(new URL(n, FIX), 'utf8')); const k = `${j.repo}@${j.release}`; if (!fixByRelease.has(k)) fixByRelease.set(k, j); } catch {}
+}
+
+const relCache = new Map();
 export async function releases(/** @type {string} */ repo) {
+  if (snap?.repo === repo) {
+    const parse = (/** @type {string} */ t) => (/^v(\d+)\.(\d+)\.(\d+)$/.exec(t) ?? []).slice(1).map(Number);
+    return snap.releases.filter((/** @type {any} */ r) => parse(r.tag).length === 3).map((/** @type {any} */ r) => ({ tag: r.tag, v: parse(r.tag) }))
+      .sort((/** @type {any} */ a, /** @type {any} */ b) => a.v[0] - b.v[0] || a.v[1] - b.v[1] || a.v[2] - b.v[2]);
+  }
+  const hit = relCache.get(repo);
+  if (hit && Date.now() - hit.at < 60000) return hit.value;
+  const value = await releasesUncached(repo);
+  relCache.set(repo, { at: Date.now(), value });
+  return value;
+}
+
+async function releasesUncached(/** @type {string} */ repo) {
   const rel = (await gh(`/repos/${repo}/releases?per_page=100`)) ?? [];
   const parse = (/** @type {string} */ t) => (/^v(\d+)\.(\d+)\.(\d+)$/.exec(t) ?? []).slice(1).map(Number);
   return rel
@@ -136,8 +175,8 @@ export function demo(net, admin, guardian, st, data) {
     const cur = (await current()).split('.').map(Number);
     const next = (await releases(repo)).find((r) => newer(r.v, cur) > 0);
     if (!next) return null;
-    const asset = await releaseAsset(repo, next.tag);
-    return { tag: next.tag, asset, packed: await bundleFor(repo, asset.sha256) };
+    const d = await demoRelease(repo, next.tag);
+    return { tag: next.tag, asset: d.asset, packed: d.packed };
   };
   const waitForLedger = async (/** @type {number} */ seq) => {
     for (let i = 0; i < 60; i++) {
@@ -157,7 +196,7 @@ export function demo(net, admin, guardian, st, data) {
       const next = await nextRelease();
       if (!next) return { done: true, message: `All releases up to v${await current()} are installed.` };
       const { asset, packed } = next;
-      await ensureWasm(net, admin, asset.bytes);
+      await ensureWasm(net, admin, await asset.load());
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
       if (!r.ok) return { ok: false, tx: r.hash, explorer: r.explorer, tag: next.tag };
       let exec = null;
@@ -179,7 +218,7 @@ export function demo(net, admin, guardian, st, data) {
       const next = await nextRelease();
       if (!next) return { kind: 'insider', skipped: true, message: 'Every demo release is installed; a fresh fleet is being deployed.' };
       if (!(st.upgrade_delay > 0)) return { kind: 'insider', skipped: true, message: 'This fleet has no upgrade delay.' };
-      await ensureWasm(net, admin, next.asset.bytes);
+      await ensureWasm(net, admin, await next.asset.load());
       const r = await submit(net, admin, upgradeOp(st.fleet, next.asset.sha256, next.packed));
       const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
       return { kind: 'insider', tag: next.tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, vetoed: { tx: v.hash, explorer: v.explorer, ok: v.ok }, delay_ledgers: st.upgrade_delay };
@@ -187,20 +226,20 @@ export function demo(net, admin, guardian, st, data) {
     /** The admin key installs a laptop build, with the real attestation of the installed release. */
     async attackBackdoor() {
       const cur = await current();
-      const asset = await releaseAsset(repo, `v${cur}`);
-      const packed = await bundleFor(repo, asset.sha256);
+      const { packed } = await demoRelease(repo, `v${cur}`);
       return { kind: 'backdoor', wasm: st.wasm.backdoor, ...(await attempt(net, admin, st, st.wasm.backdoor, packed)) };
     },
     /** A look-alike certificate with the thief's own key and every GitHub field copied. */
     async attackForge() {
       const cur = await current();
-      const asset = await releaseAsset(repo, `v${cur}`);
-      const genuine = await bundleFor(repo, asset.sha256);
+      const { packed: genuine } = await demoRelease(repo, `v${cur}`);
       return { kind: 'forge', wasm: st.wasm.backdoor, ...(await attempt(net, admin, st, st.wasm.backdoor, forgeBundle(genuine, st.wasm.backdoor))) };
     },
     /** Dry run of the on-chain verifier on any public GitHub release (no transaction, no fee). */
     async verifyRelease(/** @type {string} */ r, /** @type {string} */ tag, /** @type {string=} */ assetName) {
       if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw Object.assign(new Error('Repository must look like owner/name.'), { status: 400 });
+      const known = fixByRelease.get(`${r}@${tag}`) ?? (snap?.repo === r && snapByTag.get(tag) ? { repo: r, repo_id: st.demo_repo_id, release: tag, asset: 'vault.wasm', wasm_sha256: snapByTag.get(tag).sha256, packed: snapByTag.get(tag).packed } : null);
+      if (known) return this.verifyPacked(r, known.repo_id, tag, known.asset, known.wasm_sha256, packedFromJson(known.packed));
       const rel = await gh(`/repos/${r}/releases/tags/${encodeURIComponent(tag)}`);
       if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.`), { status: 404 });
       const a = rel.assets.find((/** @type {any} */ x) => (assetName ? x.name === assetName : x.name.endsWith('.wasm')));
@@ -218,13 +257,24 @@ export function demo(net, admin, guardian, st, data) {
       } catch {
         return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: 'NoAttestation', why: 'GitHub holds no build attestation for this file.' };
       }
-      const policy = { ...st.policy, repoId: await repoId(r), refPrefix: '', workflowPrefix: '', subjectName: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
+      return this.verifyPacked(r, await repoId(r), tag, a.name, sha, packed);
+    },
+    async verifyPacked(/** @type {string} */ r, /** @type {string} */ rid, /** @type {string} */ tag, /** @type {string} */ assetName, /** @type {string} */ sha, /** @type {any} */ packed) {
+      const a = { name: assetName };
+      const policy = { ...st.policy, repoId: rid, refPrefix: '', workflowPrefix: '', subjectName: '', rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
       const sim = /** @type {any} */ (await simulate(net, admin, call(st.verifier, 'verify', policyScVal(policy), hashScVal(sha), bundleScVal(packed))));
       const code = contractErrorCode(sim.error ?? '');
       const name = code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null;
       if ('error' in sim) return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: name ?? 'Error', why: name ? WHY[/** @type {keyof typeof WHY} */ (name)] ?? name : String(sim.error).slice(0, 160) };
       const { scValToNative } = await import('@stellar/stellar-sdk');
-      const cpu = Number(sim.transactionData?.build?.().resources?.().instructions?.() ?? sim.cost?.cpuInsns ?? 0);
+      let cpu = 0;
+      try {
+        const td = sim.transactionData.build();
+        const res = typeof td.resources === 'function' ? td.resources() : td.resources;
+        cpu = Number(typeof res.instructions === 'function' ? res.instructions() : res.instructions);
+      } catch {
+        cpu = Number(sim.cost?.cpuInsns ?? 0);
+      }
       return { repo: r, tag, asset: a.name, wasm: sha, ok: true, claims: scValToNative(sim.result.retval), cpu, rekor_index: packed.log_index?.toString() ?? null };
     },
     /** A genuine attestation, from another project's repository. */
@@ -238,9 +288,8 @@ export function demo(net, admin, guardian, st, data) {
       const older = (await releases(repo)).filter((r) => newer(r.v, cur) < 0);
       if (!older.length) return { kind: 'downgrade', skipped: true, message: 'No older release than the installed one yet.' };
       const pick = older[0];
-      const asset = await releaseAsset(repo, pick.tag);
-      const packed = await bundleFor(repo, asset.sha256);
-      await ensureWasm(net, admin, asset.bytes);
+      const { asset, packed } = await demoRelease(repo, pick.tag);
+      await ensureWasm(net, admin, await asset.load());
       return { kind: 'downgrade', tag: pick.tag, wasm: asset.sha256, ...(await attempt(net, admin, st, asset.sha256, packed)) };
     },
     /** The admin key repoints the policy at the thief's repository; the guardian cancels it. */

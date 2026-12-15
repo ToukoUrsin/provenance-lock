@@ -57,6 +57,7 @@ export function packedToJson(/** @type {Packed} */ p) {
     proof: p.proof.map((h) => h.toString('hex')),
     root: p.root.toString('hex'),
     checkpoint: p.checkpoint,
+    ...(p.log_index !== undefined ? { log_index: p.log_index.toString() } : {}),
   };
 }
 
@@ -73,6 +74,7 @@ export function packedFromJson(/** @type {any} */ j) {
     proof: j.proof.map((/** @type {string} */ h) => Buffer.from(h, 'hex')),
     root: Buffer.from(j.root, 'hex'),
     checkpoint: j.checkpoint,
+    log_index: j.log_index !== undefined ? BigInt(j.log_index) : undefined,
   };
 }
 

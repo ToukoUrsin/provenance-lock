@@ -43,11 +43,17 @@ The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/test
 
 Refusals are submitted on purpose (not just simulated), so each one is a failed transaction anyone can open on stellar.expert. "Verify any release" on the site runs the deployed verifier (as a simulation, no fee) on any public GitHub release you name.
 
+## How this differs from SEP-55
+
+[SEP-55](https://github.com/stellar/stellar-protocol/blob/master/ecosystem/sep-0055.md) (draft, "Contract Build Verification") uses the same GitHub attestations so that "anyone can verify and inspect the build pipeline that generated the WASM file" after deployment. That check runs off-chain, in explorers and scripts, and it changes nothing about who may upgrade. Provenance Lock moves the check into the contract and makes it a condition of the upgrade itself: without a valid attestation for the right repository, ref, workflow and artifact, the code cannot change, whoever signs. Teams that already follow SEP-55 already produce the proof the lock needs.
+
 ## Who it is for
 
 Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 94 builds that GitHub Actions attested already run on mainnet, from 31 repositories, so these teams already have the proof the lock checks; each would add the one-line check to its upgrade function (one ordinary upgrade) and keep its release process: [stellar-registry/perch](https://github.com/stellar-registry/perch), [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [zenith-protocols/orbit-contracts](https://github.com/zenith-protocols/orbit-contracts), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [blend-capital/blend-contracts-v2](https://github.com/blend-capital/blend-contracts-v2), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity) and 19 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
 
 ## Use it in your contract
+
+Three things in your contract: store the shared verifier's address and your policy (constructor), accept a `Bundle` argument in `upgrade`, and call the lock:
 
 ```rust
 pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
