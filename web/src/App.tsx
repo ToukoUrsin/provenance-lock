@@ -485,7 +485,7 @@ export function App() {
 
       <section className="panel">
         <h2>The real way in</h2>
-        <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof, the guardian approves it on-chain, and after {s?.upgradeDelay ?? 2} ledgers one transaction switches all {s?.members.length ?? 200} contracts in one transaction.</p>
+        <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof, the guardian approves it on-chain, and after {s?.upgradeDelay ?? 2} ledgers one transaction switches all {s?.members.length ?? 200} contracts.</p>
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
           {busy === 'release' ? 'Staging, guardian approval, 2-ledger wait, switch… (about 30-45 s)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>

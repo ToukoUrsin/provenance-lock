@@ -307,7 +307,9 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
       // The shared fleet keeps its address: when every demo release is installed it stays on the last
       // one, and visitors ship releases on their own contract ("Lock your own contract").
-      if (kind === 'release' && result.done) { result.message = `${result.message} A fresh fleet on v1.0.0 is being deployed (about two minutes); meanwhile ship releases on your own contract below.`; resetWhenDone(); }
+      // The shared fleet keeps its address (README and explorer links stay valid): when every demo
+      // release is installed it stays on the last one, and visitors ship releases on their own contract.
+      if (kind === 'release' && result.done) result.message = `${result.message} Ship releases yourself below: "Lock your own contract".`;
       log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);

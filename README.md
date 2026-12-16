@@ -35,7 +35,7 @@ The baseline today is an admin-key-only upgrade: it accepts every one of those s
 
 ## Try it (the live demo)
 
-The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CDVOK3XORBEQDPM4CA7EGZDNJ3BHOMPHOZ5FTFWMHF2BSMPYEGCKH6PN), [verifier](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The demo has a fixed list of attested releases; when visitors have installed them all, the server deploys a fresh fleet on v1.0.0 (earlier fleets: [deploy/history](deploy/history)). All visitors share this fleet and one admin key, so actions run one after another. The server holds the fleet's admin key and signs whatever you pick:
+The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CDVOK3XORBEQDPM4CA7EGZDNJ3BHOMPHOZ5FTFWMHF2BSMPYEGCKH6PN), [verifier](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The demo has a fixed list of attested releases (v1.0.0 to v2.15.0); when visitors have installed them all, the fleet stays on the last one and visitors ship releases on their own contract. stellar.expert shows a member's code as of its last state change; members follow the fleet's executable ref, which the site's Check reads directly. All visitors share this fleet and one admin key, so actions run one after another. The server holds the fleet's admin key and signs whatever you pick:
 
 | Button | What it sends | Result (example transaction) |
 |---|---|---|
@@ -97,7 +97,7 @@ Live on testnet with **verifier v2** [CCFZ7X7F…](https://stellar.expert/explor
 | Builds the contract would have refused | 70: 43 built by a different workflow than the team's usual one, 19 from another ref (tag builds of a main-branch project, or the reverse), 8 pre-release tags (`v1.1.3-0`) |
 | Histories that tag releases another way (`contracts-v0.3.0`, `v1.1`) | 40 contracts in 14 repositories (93 builds): they would release from vX.Y.Z tags or pin their branch first |
 
-None of these histories contains a known malicious release, so the refusals are the cost side: places where a team's release path changed. Most teams could turn the lock on without changing how they release.
+Each team's policy is derived from that team's own history (its most common workflow, ref kind and runner), and each history's first build is the starting point, so this measures how often a team's release path would have tripped the lock, not how strong the policy is: 102 of all 151 contract histories (68%) would have run with no refusal. None of these histories contains a known malicious release; the refusals are the cost side, places where a team's release path changed.
 
 ## How this differs from SEP-55
 
