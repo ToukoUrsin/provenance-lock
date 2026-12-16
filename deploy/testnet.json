@@ -264,24 +264,31 @@
  },
  "reflector": {
   "repo": "reflector-network/reflector-contract",
-  "account": "CDE6YALCFXH2FALLSUNVRUPTRH426K5YJF62JX2FKMXTBCRRJYVIHIZG",
-  "oracle": "CA7L6ZQU4EYONMDSVRKQJNFGRGF4MWDSJRPDVDBXSZ4JHYFJVDVBZH4I",
+  "verifier": "CBJMKHQYZ5EICXFZ67Q667R2AZFJNMKOLRTGYBE6PPPAHNT4WMO5M6CO",
+  "verifier_wasm": "d31fde95a91b1821813eb1a975067e0f9e57b67e68b03e8a10890a024f9898fc",
+  "account": "CDZJMPXZVDUQ4R65KYF7ECCHOSQAWYTPSD7R3PC2EK7VJTC2SVZENUYD",
+  "oracle": "CBJ2GK5B2LD3EHJ6QOGT35P22DSQI6Z6CYPAOI4FHZH7SZBLKBBFX2MA",
   "v6": "8ecd1857496df2c15aaab4d18d2d7689542a62814245e9b2c613c609b86bd11c",
   "v7": "25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439",
   "txs": {
-   "account": "dc6d85369593c9ffc369bc969ad8a7ca37d826b0c226a186f8fd51b4a7c36349",
-   "oracle": "46c98722e8689a9cc5edb03d6ae1411def47a66230db1583d428b65ddc1e627d",
-   "config": "2af3ff41b240cd9c8121156b05cc7db21955b704e114d6c48df240090eff2179"
+   "account": "9e4b516acb1ff6f653b6fb4e6574e2523aca327531126755ff50ef28c00b7664",
+   "oracle": "268e23bcc01612459a0335c0a989ae2b3fdab0532a52ba4aa5d7a3ba81452b88",
+   "config": "73568590a532c3e8f12a4477a2f59040b497e159534dc6fb36468424d53c1ea2"
   },
   "config_ok": true,
   "version_before": 6,
   "backdoor": {
-   "tx": "ff6a7cd6a9776175561f87772a28bd49bfd212f8be003e297f834caf68e1c649",
+   "tx": "2bd4e7acf91f010ab9c634876274ed23ad7cb6adbfc94f0e7df08ff515a6c611",
    "ok": false,
    "code": 31
   },
+  "sibling": {
+   "tx": "3e6c033ab37df1251ee492ab9a8e8cd9d370eac4d38789cf7cb7e00dd6f9bbd8",
+   "ok": false,
+   "release": "v7.1.0_reflector-beam-contract_cli28.1.0"
+  },
   "staged": {
-   "tx": "6730d4dc308f4be157d1647fef91d9d686a8da31379c4903401e37d94cb27063",
+   "tx": "21838c536f21096dba77cf3556127378da7483305c36e25226f2c8f6e6eda7a4",
    "ok": true
   },
   "guardian": {
@@ -290,11 +297,11 @@
    "commit": null
   },
   "approved": {
-   "tx": "791c90aa0b604d8fcf567bc2b41cee8987165634b988f016df4e94ae9777bd2b",
+   "tx": "c0d3a9b16a8706c046c4dbac071f8d3240f8ab9e16dfd198116550d5362cbf78",
    "ok": true
   },
   "upgrade": {
-   "tx": "25df2a4301f955b7a928119e9e02367383c63ce46d373f50b0e044186d262e56",
+   "tx": "80c56dabacaba7d50fa6e8ed61f9cbb330d2aa9f4816308aab81db511065daa1",
    "ok": true
   },
   "version_after": 7

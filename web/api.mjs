@@ -141,7 +141,7 @@ async function freshState() {
     pending: pending ? { readyAt: pending.ready_at } : null, queued, upgradeDelay: st.upgrade_delay ?? 0,
     strict: st.strict ? { verifier: st.strict.verifier, cases: Object.fromEntries(Object.entries(st.strict.cases).map(([k, c]) => [k, /** @type {any} */ (c).error ? null : { repo: /** @type {any} */ (c).repo, fleet: /** @type {any} */ (c).fleet, upgrade: /** @type {any} */ (c).upgrade, older: /** @type {any} */ (c).older, tag_build: /** @type {any} */ (c).tag_build ?? null, sibling: /** @type {any} */ (c).sibling ?? null }])) } : null,
     replay: numbers.replay ?? null,
-    reflector: st.reflector ? { oracle: st.reflector.oracle, account: st.reflector.account, txs: st.reflector.txs, backdoor: st.reflector.backdoor?.tx, staged: st.reflector.staged?.tx, upgrade: st.reflector.upgrade?.tx, before: st.reflector.version_before, after: st.reflector.version_after } : null,
+    reflector: st.reflector ? { oracle: st.reflector.oracle, account: st.reflector.account, txs: st.reflector.txs, backdoor: st.reflector.backdoor?.tx, sibling: st.reflector.sibling?.tx, staged: st.reflector.staged?.tx, upgrade: st.reflector.upgrade?.tx, before: st.reflector.version_before, after: st.reflector.version_after } : null,
     legacy: st.legacy ? { contract: st.legacy.contract, account: st.legacy.account, delay: st.legacy.delay, allowed: st.legacy.allowed_fns, ...(await legacyState()) } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };

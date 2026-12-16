@@ -12,7 +12,8 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { xdr, Address, nativeToScVal } from '@stellar/stellar-sdk';
-import { network, Keypair, ensureWasm, deploy, addressScVal, packedFromJson, read, call, submit } from './lib.mjs';
+import { network, Keypair, ensureWasm, deploy, addressScVal, packedFromJson, read, call, submit, policyScVal, hashScVal, bundleScVal } from './lib.mjs';
+import { SorobanDataBuilder } from '@stellar/stellar-sdk';
 import { rulesScVal, callAsAccount, stageOnAccount } from '../packages/cli/src/account.mjs';
 import { review } from '../packages/cli/src/guardian.mjs';
 
@@ -33,16 +34,20 @@ const fx = async (/** @type {string} */ rel) => {
 };
 const v6 = await fx('v6.0.1_reflector-pulse-contract_cli27.0.0');
 const v7 = await fx('v7.1.0_reflector-pulse-contract_cli28.1.0');
+const beam7 = await fx('v7.1.0_reflector-beam-contract_cli28.1.0');
 const bytes = async (/** @type {any} */ f) => { const b = Buffer.from(await (await fetch(f.asset_url)).arrayBuffer()); if (createHash('sha256').update(b).digest('hex') !== f.wasm_sha256) throw new Error('asset hash mismatch'); return b; };
 
 const policy = {
   repoId: v6.repo_id, refPrefix: 'refs/tags/v',
   workflowPrefix: 'https://github.com/stellar-expert/soroban-build-workflow/.github/workflows/release.yml@',
-  runnerEnv: 'github-hosted', subjectName: '',
+  runnerEnv: 'github-hosted', subjectName: 'reflector-pulse-contract',
   rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex'),
 };
 const allowed = ['config', 'set_price', 'add_assets', 'set_cache_size', 'set_history_retention_period', 'set_fee_config'];
-const account = await deploy(net, owner, st.wasm.account, [xdr.ScVal.scvBytes(owner.rawPublicKey()), addressScVal(st.guardian), addressScVal(st.verifier), rulesScVal(policy, ['update_contract'], allowed, 2, 17280)]);
+// Verifier v3 (artifact pinned by name prefix: Reflector names carry the version after it).
+const vw = await ensureWasm(net, owner, await readFile(new URL('out/verifier.wasm', root)));
+const verifier3 = await deploy(net, owner, vw.wasmHash);
+const account = await deploy(net, owner, st.wasm.account, [xdr.ScVal.scvBytes(owner.rawPublicKey()), addressScVal(st.guardian), addressScVal(verifier3.contractId), rulesScVal(policy, ['update_contract'], allowed, 2, 17280)]);
 const w6 = await ensureWasm(net, owner, await bytes(v6));
 await ensureWasm(net, owner, await bytes(v7));
 const oracle = await deploy(net, owner, w6.wasmHash, []);
@@ -57,10 +62,20 @@ const cfg = map({
   fee_config: xdr.ScVal.scvVec([sym('None')]), history_retention_period: nativeToScVal(86400000n, { type: 'u64' }), resolution: nativeToScVal(300000, { type: 'u32' }),
 });
 const init = await callAsAccount(net, owner, owner, R, 'config', [cfg]);
-const out = { repo: REPO, account: account.contractId, oracle: oracle.contractId, v6: v6.wasm_sha256, v7: v7.wasm_sha256, txs: { account: account.hash, oracle: oracle.hash, config: init.tx }, config_ok: init.ok };
+const out = /** @type {any} */ ({ repo: REPO, verifier: verifier3.contractId, verifier_wasm: vw.wasmHash, account: account.contractId, oracle: oracle.contractId, v6: v6.wasm_sha256, v7: v7.wasm_sha256, txs: { account: account.hash, oracle: oracle.hash, config: init.tx }, config_ok: init.ok });
 out.version_before = await read(net, oracle.contractId, 'version').catch((e) => String(e).slice(0, 80));
 const back = await callAsAccount(net, owner, owner, R, 'update_contract', [xdr.ScVal.scvBytes(Buffer.from(st.wasm.backdoor, 'hex'))]);
 out.backdoor = { tx: back.tx, ok: back.ok, code: back.code };
+// Reflector's other contract (beam), a genuine newer build from the same tag and workflow: the
+// account's policy pins the pulse artifact, so the verifier refuses it (#18 WrongArtifact). Submitted
+// as a transaction against the verifier with the account's own policy so the refusal is on-chain.
+{
+  const instanceKey = (/** @type {string} */ id) => xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent }));
+  const codeKey = (/** @type {string} */ h) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(h, 'hex') }));
+  const data = new SorobanDataBuilder().setFootprint([instanceKey(verifier3.contractId), codeKey(vw.wasmHash)], []).setResources(150_000_000, 120_000, 0).setResourceFee(30_000_000).build();
+  const r = await submit(net, owner, call(verifier3.contractId, 'verify', policyScVal(policy), hashScVal(beam7.wasm_sha256), bundleScVal(packedFromJson(beam7.packed))), { sorobanData: data });
+  out.sibling = { tx: r.hash, ok: r.ok, release: beam7.release };
+}
 const staged = await stageOnAccount(net, owner, owner, R, v7.wasm_sha256, packedFromJson(v7.packed));
 out.staged = { tx: staged.tx, ok: staged.ok, err: staged.error };
 const claims = staged.value?.claims;

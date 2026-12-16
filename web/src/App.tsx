@@ -195,7 +195,7 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
           <p>Reflector's own attested oracle release v{s.reflector.before} runs on testnet with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed.</p>
           <div className="links">
             <a className="tx" href={`${s.explorer}/contract/${s.reflector.oracle}`} target="_blank" rel="noreferrer">Oracle ↗</a>
-            <Tx s={s} hash={s.reflector.backdoor} label="Backdoor refused" />
+            <Tx s={s} hash={s.reflector.backdoor} label="Backdoor refused" />{(s.reflector as any).sibling && <Tx s={s} hash={(s.reflector as any).sibling} label="Beam contract instead: refused" />}
             <Tx s={s} hash={s.reflector.upgrade} label={`v${s.reflector.before} → v${s.reflector.after}`} />
           </div>
         </div>
@@ -227,7 +227,7 @@ function Strict({ s }: { s: State | null }) {
         {r && <div className="result good"><b>RedStone's price-feed adapter</b><p>Newer main build installed; the older build refused (Downgrade); RedStone's sibling price-feed contract refused (WrongArtifact).</p><div className="links">{T(r.upgrade.tx, 'Installed')}{r.older && T(r.older.tx, 'Older: refused')}{r.sibling && T(r.sibling.tx, 'Sibling: refused')}</div></div>}
         {h && <div className="result good"><b>fnando/stellar-hello</b><p>Same workflow, built from main and from tags. Main build installed; a genuine tag build refused (WrongRef).</p><div className="links">{T(h.upgrade.tx, 'Installed')}{h.tag_build && T(h.tag_build.tx, 'Tag build: refused')}{h.older && T(h.older.tx, 'Older: refused')}</div></div>}
       </div>
-      {rp && <p className="sub small">Replay of real release histories: {rp.builds} attested builds of {rp.groups} contracts from {rp.repos} repositories, run through the deployed verifier with each team's own usual release path. {rp.groups_never_refused} of {rp.lockable_groups} lockable contract histories would have installed every new build with no refusal; {rp.refused_total} builds would have been refused (another workflow, another ref, pre-release tags). <code>node scripts/replay.mjs</code></p>}
+      {rp && <p className="sub small">Replay of real release histories: {rp.builds} attested builds of {rp.groups} contracts from {rp.repos} repositories, run through the deployed verifier with each team's own usual release path. Of the {rp.groups_with_upgrade ?? 45} contract histories with an upgrade, {rp.groups_with_upgrade_never_refused ?? 36} would have passed every upgrade with no refusal; {rp.refused_total} builds would have been refused (another workflow, another ref, pre-release tags). Each team's policy is taken from its own history, so this measures adoption cost. <code>node scripts/replay.mjs</code></p>}
     </section>
   );
 }

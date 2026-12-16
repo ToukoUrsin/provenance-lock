@@ -16,7 +16,8 @@ pub struct Policy<'a> {
     pub workflow_prefix: &'a [u8],
     /// `github-hosted`, `self-hosted` or empty.
     pub runner_env: &'a [u8],
-    /// The artifact's file name in the in-toto subject (for example `pool.wasm`), or empty for any.
+    /// The start of the artifact's file name in the in-toto subject (for example `pool` or
+    /// `reflector-pulse-contract`; names often carry the version after it), or empty for any.
     /// Pin it when one repository releases several contracts, so a sibling contract's genuine
     /// build cannot be installed in place of this one.
     pub subject_name: &'a [u8],
@@ -126,7 +127,7 @@ fn check_statement(payload: &[u8], wasm_hash: &[u8; 32], subject_name: &[u8]) ->
     for item in json::items(payload, subj).map_err(|_| Error::BadStatement)? {
         if let Ok(d) = json::str_at(payload, item, &[b"digest", b"sha256"]) {
             if d == want {
-                if subject_name.is_empty() || json::str_at(payload, item, &[b"name"]).ok().as_deref() == Some(subject_name) {
+                if subject_name.is_empty() || json::str_at(payload, item, &[b"name"]).map(|n| n.starts_with(subject_name)).unwrap_or(false) {
                     return Ok(());
                 }
                 digest_found = true;
