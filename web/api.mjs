@@ -184,7 +184,7 @@ async function body(/** @type {import('node:http').IncomingMessage} */ req) {
 const LEGACY = { 'legacy-insider': 'insider', 'legacy-backdoor': 'backdoor', 'legacy-handover': 'handover', 'legacy-fee': 'fee', 'legacy-upgrade': 'upgrade' };
 const makeLegacy = () => (keys.admin && keys.guardian && st.legacy
   ? legacyDemo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st,
-      (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2), (tag) => review(st.demo_repo, tag, demoSnapshot))
+      (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2), (tag, installed) => review(st.demo_repo, tag, demoSnapshot, { installed }))
   : null);
 const legacy = makeLegacy();
 const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', insider: 'attackInsider', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
@@ -205,7 +205,7 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
     if (url.pathname === '/api/verify') {
       // (the verify itself is bounded below)
       if (!live) return send(res, 503, { error: 'Not ready yet, try again in a second.' });
-      const r = url.searchParams.get('repo') ?? '';
+      const r = (url.searchParams.get('repo') ?? '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
       const tag = url.searchParams.get('tag') ?? '';
       if (!r || !tag) return send(res, 400, { error: 'Give a repository (owner/name) and a release tag.' });
       return send(res, 200, await within(live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined), 60000, 'Verifying'));
@@ -213,15 +213,15 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
     if (url.pathname === '/api/act' && req.method === 'POST') {
       if (!live) return send(res, 503, { error: 'This server has no testnet keys configured.' });
       const { kind } = await body(req);
-      const lfn = LEGACY[/** @type {keyof typeof LEGACY} */ (kind)];
-      const fn = ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)];
+      const lfn = typeof kind === 'string' && Object.hasOwn(LEGACY, kind) ? LEGACY[/** @type {keyof typeof LEGACY} */ (kind)] : undefined;
+      const fn = typeof kind === 'string' && Object.hasOwn(ACTIONS, kind) ? ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)] : undefined;
       if (!fn && !(lfn && legacy)) return send(res, 400, { error: 'unknown action' });
       // Every request waits its turn in one queue (the admin account signs one transaction at a
       // time); nobody is turned away because someone else, or a shared IP, is mid-transaction.
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
       const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
       if (kind === 'release' && result.done) resetWhenDone();
-      log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx ?? result.staged?.tx, error: result.error ?? null, ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
+      log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);
     }

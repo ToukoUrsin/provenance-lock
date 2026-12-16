@@ -73,7 +73,7 @@ function Result({ s, r }: { s: State | null; r: any }) {
     return (
       <div className="result wait">
         <b>Waiting in public, then cancelled</b>
-        <p>The new rules could only apply after {s?.delayLedgers ?? 17280} ledgers (about a day), visible to everyone. The guardian cancelled them. (In this demo the server holds the guardian key too; in real use it is a different person or multisig.)</p>
+        <p>The new rules could only apply after {s?.delayLedgers ?? 17280} ledgers (about a day), visible to everyone, and only with the guardian's on-chain approval. The guardian cancelled them. (In this demo the server holds the guardian key too; in real use it is a different person or multisig.)</p>
         <div className="links"><Tx s={s} hash={r.proposed?.tx} label="Proposed" /><Tx s={s} hash={r.cancelled?.tx} label="Cancelled" /></div>
       </div>
     );

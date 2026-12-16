@@ -9,7 +9,7 @@ import { review } from '../packages/cli/src/guardian.mjs';
 const root = new URL('../', import.meta.url);
 const st = JSON.parse(await readFile(new URL('deploy/testnet.json', root), 'utf8'));
 const keys = JSON.parse(await readFile(new URL('deploy/keys.testnet.json', root), 'utf8'));
-const d = legacyDemo(network('testnet'), Keypair.fromSecret(keys.admin), Keypair.fromSecret(keys.guardian), st, (t) => demoRelease(st.demo_repo, t), async () => (await releases(st.demo_repo)).filter((r) => r.v[0] >= 2), (t) => review(st.demo_repo, t, demoSnapshot));
+const d = legacyDemo(network('testnet'), Keypair.fromSecret(keys.admin), Keypair.fromSecret(keys.guardian), st, (t) => demoRelease(st.demo_repo, t), async () => (await releases(st.demo_repo)).filter((r) => r.v[0] >= 2), (t, installed) => review(st.demo_repo, t, demoSnapshot, { installed }));
 const which = (process.argv[2] ?? 'insider,backdoor,handover,fee,upgrade').split(',');
 const out = {};
 for (const k of which) { try { out[k] = await d[k](); } catch (e) { out[k] = { threw: String(e?.message ?? e).slice(0, 400) }; } }

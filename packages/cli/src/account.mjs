@@ -94,7 +94,7 @@ export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ up
 }
 
 /** The demo's actions against the ordinary contract whose admin is the account. */
-export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases, /** @type {(tag: string) => Promise<{approve: boolean, reason: string}>} */ reviewTag) {
+export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases, /** @type {(tag: string, installed?: string) => Promise<{approve: boolean, reason: string}>} */ reviewTag) {
   const target = () => st.legacy.contract;
   const version = async () => String(await read(net, target(), 'version'));
   const why = (/** @type {any} */ r) => {
@@ -144,7 +144,7 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       if (s0) await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
       const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
       if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
-      const g = await reviewTag(next.tag);
+      const g = await reviewTag(next.tag, `v${cur.join('.')}`);
       if (!g.approve) { const v = await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal())); return { kind: 'legacy-upgrade', ok: false, guardian: g, vetoed: { tx: v.hash } }; }
       const ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal()));
       const readyAt = staged.value?.ready_at ?? 0;

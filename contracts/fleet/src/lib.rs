@@ -4,7 +4,8 @@
 //! newer release tag. One transaction moves every member.
 //!
 //! Changing the policy itself is slow on purpose: the admin proposes, everyone can see it for
-//! `delay` ledgers, the guardian can cancel, and only then can anyone apply it. A stolen admin
+//! `delay` ledgers, and it applies only once the guardian has approved it (silence blocks; the
+//! guardian can also cancel). A stolen admin
 //! key therefore cannot quietly point the fleet at the thief's own repository.
 //!
 //! Optional upgrade delay (`upgrade_delay` > 0): an attested upgrade is first *staged* and runs
@@ -78,6 +79,12 @@ pub struct PolicyApplied {
 
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PolicyApproved {
+    pub repo_id: Bytes,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PolicyCancelled {
     pub repo_id: Bytes,
 }
@@ -118,6 +125,8 @@ pub struct PendingPolicy {
     pub policy: Policy,
     /// First ledger at which `apply_policy` succeeds.
     pub ready_at: u32,
+    /// Set by the guardian; `apply_policy` refuses until then.
+    pub approved: bool,
 }
 
 fn get<T: soroban_sdk::TryFromVal<Env, soroban_sdk::Val>>(env: &Env, k: Key) -> T {
@@ -265,18 +274,31 @@ impl Fleet {
             panic_with_error!(&env, LockError::AlreadyPending);
         }
         let delay: u32 = get(&env, Key::Delay);
-        let p = PendingPolicy { policy, ready_at: env.ledger().sequence() + delay };
+        let p = PendingPolicy { policy, ready_at: env.ledger().sequence() + delay, approved: false };
         env.storage().instance().set(&Key::Pending, &p);
         PolicyProposed { repo_id: p.policy.repo_id.clone(), ready_at: p.ready_at }.publish(&env);
         bump(&env);
         p
     }
 
-    /// Anyone can apply a proposed policy once its waiting period is over.
+    /// The guardian approves the pending policy change. Without this it never applies.
+    pub fn approve_policy(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        let mut p: PendingPolicy = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingPending));
+        p.approved = true;
+        env.storage().instance().set(&Key::Pending, &p);
+        PolicyApproved { repo_id: p.policy.repo_id.clone() }.publish(&env);
+        bump(&env);
+    }
+
+    /// Anyone can apply a proposed policy once its waiting period is over and the guardian approved it.
     pub fn apply_policy(env: Env) -> Policy {
         let p: PendingPolicy = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingPending));
         if env.ledger().sequence() < p.ready_at {
             panic_with_error!(&env, LockError::TooEarly);
+        }
+        if !p.approved {
+            panic_with_error!(&env, LockError::NotApproved);
         }
         env.storage().instance().set(&Key::Policy, &p.policy);
         env.storage().instance().remove(&Key::Pending);

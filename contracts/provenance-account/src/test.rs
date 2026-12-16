@@ -156,6 +156,9 @@ fn rules_change_waits_the_long_delay_and_cannot_be_overwritten() {
     assert!(t.client.try_propose_rules(&r).is_err());
     t.env.ledger().with_mut(|l| l.sequence_number += 999);
     assert!(t.client.try_apply_rules().is_err());
+    t.env.ledger().with_mut(|l| l.sequence_number += 1);
+    // after the delay, still blocked without the guardian's approval
+    assert_eq!(t.client.try_apply_rules().err().unwrap().unwrap(), AccountError::NotApproved.into());
     t.client.cancel_rules();
     assert_eq!(t.client.pending_rules(), None);
     t.env.set_auths(&[]);

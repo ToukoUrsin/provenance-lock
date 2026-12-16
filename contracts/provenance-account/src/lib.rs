@@ -12,7 +12,8 @@
 //!
 //! A thief with the owner's key can therefore pause nothing, steal nothing and install nothing
 //! that GitHub Actions did not build from the pinned repository, and every staged release is
-//! public for the delay. Changing the account's own rules is timelocked the same way.
+//! public for the delay. Changing the account's own rules is timelocked and needs the guardian's
+//! approval the same way.
 #![no_std]
 use provenance_lock::{require_newer, Bundle, Claims, LockError, Policy, VerifierClient, Version};
 use soroban_sdk::{
@@ -84,6 +85,8 @@ pub struct Staged {
 pub struct PendingRules {
     pub rules: Rules,
     pub ready_at: u32,
+    /// Set by the guardian; `apply_rules` refuses until then.
+    pub approved: bool,
 }
 
 #[contractevent]
@@ -132,6 +135,12 @@ pub struct RulesProposed {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RulesApplied {
     pub allowed_fns: Vec<Symbol>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RulesApproved {
+    pub ready_at: u32,
 }
 
 #[contractevent]
@@ -204,17 +213,31 @@ impl ProvenanceAccount {
         if env.storage().instance().has(&Key::Pending) {
             panic_with_error!(&env, AccountError::AlreadyPending);
         }
-        let p = PendingRules { rules: new_rules, ready_at: env.ledger().sequence() + rules(&env).rules_delay.max(1) };
+        let p = PendingRules { rules: new_rules, ready_at: env.ledger().sequence() + rules(&env).rules_delay.max(1), approved: false };
         env.storage().instance().set(&Key::Pending, &p);
         RulesProposed { ready_at: p.ready_at, allowed_fns: p.rules.allowed_fns.clone(), upgrade_fns: p.rules.upgrade_fns.clone() }.publish(&env);
         bump(&env);
         p
     }
 
+    /// The guardian approves a pending rules change. Without this it never applies.
+    pub fn approve_rules(env: Env) {
+        let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
+        g.require_auth();
+        let mut p: PendingRules = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, AccountError::NothingPending));
+        p.approved = true;
+        env.storage().instance().set(&Key::Pending, &p);
+        RulesApproved { ready_at: p.ready_at }.publish(&env);
+        bump(&env);
+    }
+
     pub fn apply_rules(env: Env) {
         let p: PendingRules = env.storage().instance().get(&Key::Pending).unwrap_or_else(|| panic_with_error!(&env, AccountError::NothingPending));
         if env.ledger().sequence() < p.ready_at {
             panic_with_error!(&env, AccountError::TooEarly);
+        }
+        if !p.approved {
+            panic_with_error!(&env, AccountError::NotApproved);
         }
         env.storage().instance().set(&Key::Rules, &p.rules);
         env.storage().instance().remove(&Key::Pending);

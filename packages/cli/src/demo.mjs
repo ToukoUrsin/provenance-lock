@@ -205,7 +205,7 @@ export function demo(net, admin, guardian, st, data) {
       if (!r.ok) return { ok: false, tx: r.hash, explorer: r.explorer, tag: next.tag };
       let exec = null;
       const delay = st.upgrade_delay ?? 0;
-      const g = await review(repo, next.tag, snapRef);
+      const g = await review(repo, next.tag, snapRef, { installed: `v${await current()}` });
       if (delay > 0 && !g.approve) {
         const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
         return { ok: false, vetoed: { tx: v.hash, explorer: v.explorer }, guardian: g, tag: next.tag, staged_tx: r.hash };
@@ -262,9 +262,10 @@ export function demo(net, admin, guardian, st, data) {
       const known = fixByRelease.get(`${r}@${tag}`) ?? (snap?.repo === r && snapByTag.get(tag) ? { repo: r, repo_id: st.demo_repo_id, release: tag, asset: 'vault.wasm', wasm_sha256: snapByTag.get(tag).sha256, packed: snapByTag.get(tag).packed } : null);
       if (known) return this.verifyPacked(r, known.repo_id, tag, known.asset, known.wasm_sha256, packedFromJson(known.packed));
       const rel = await gh(`/repos/${r}/releases/tags/${encodeURIComponent(tag)}`);
-      if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.`), { status: 404 });
+      const hint = () => { const k = [...fixByRelease.keys()].filter((x) => x.startsWith(r + '@')).map((x) => x.slice(r.length + 1)).slice(0, 6); return k.length ? ` Attested releases we know for ${r}: ${k.join(', ')}.` : ''; };
+      if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.${hint()}`), { status: 404 });
       const a = rel.assets.find((/** @type {any} */ x) => (assetName ? x.name === assetName : x.name.endsWith('.wasm')));
-      if (!a) throw Object.assign(new Error('That release has no .wasm asset.'), { status: 404 });
+      if (!a) throw Object.assign(new Error(`That release has no .wasm asset.${hint()}`), { status: 404 });
       let sha = (a.digest ?? '').replace(/^sha256:/, '');
       if (!sha) {
         // Older releases have no digest field: hash the file ourselves.

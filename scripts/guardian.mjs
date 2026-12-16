@@ -28,7 +28,8 @@ async function checkFleet(/** @type {string} */ fleet) {
   if (seen.has(key)) return;
   seen.add(key);
   const ref = String(s.claims.commit);
-  const g = await review(/** @type {string} */ (repo), ref, null);
+  const iv = await read(net, fleet, 'version').catch(() => null);
+  const g = await review(/** @type {string} */ (repo), ref, null, iv ? { installed: `v${iv.major}.${iv.minor}.${iv.patch}` } : {});
   console.log(new Date().toISOString(), 'fleet', fleet.slice(0, 8), String(s.claims.git_ref), g.approve ? 'APPROVE' : 'VETO', g.reason);
   const r = g.approve ? await submit(net, kp, call(fleet, 'approve_upgrade')) : await submit(net, kp, call(fleet, 'veto_upgrade'));
   console.log(g.approve ? '  approve tx' : '  veto tx', r.hash, r.ok);
@@ -40,7 +41,8 @@ async function checkAccount(/** @type {string} */ account, /** @type {string} */
   const key = account + Buffer.from(s.wasm_hash).toString('hex');
   if (seen.has(key)) return;
   seen.add(key);
-  const g = await review(/** @type {string} */ (repo), String(s.claims.commit), null);
+  const iv = await read(net, account, 'version_of', [new Address(target).toScVal()]).catch(() => null);
+  const g = await review(/** @type {string} */ (repo), String(s.claims.commit), null, iv ? { installed: `v${iv.major}.${iv.minor}.${iv.patch}` } : {});
   console.log(new Date().toISOString(), 'account', account.slice(0, 8), String(s.claims.git_ref), g.approve ? 'APPROVE' : 'VETO', g.reason);
   const r = await submit(net, kp, call(account, g.approve ? 'approve' : 'veto', new Address(target).toScVal()));
   console.log(g.approve ? '  approve tx' : '  veto tx', r.hash, r.ok);

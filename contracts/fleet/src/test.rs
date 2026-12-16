@@ -142,7 +142,7 @@ fn branch_builds_are_refused() {
 }
 
 #[test]
-fn policy_change_waits_and_guardian_can_cancel() {
+fn policy_change_waits_needs_the_guardians_approval_and_can_be_cancelled() {
     let t = setup();
     let evil = policy(&t.env, "666");
     let p = t.fleet.propose_policy(&evil);
@@ -152,9 +152,12 @@ fn policy_change_waits_and_guardian_can_cancel() {
     t.fleet.cancel_policy();
     assert_eq!(t.fleet.pending(), None);
     assert_eq!(t.fleet.try_apply_policy().err().unwrap().unwrap(), LockError::NothingPending.into());
-    // Unopposed, the change goes through after the delay.
+    // Silence blocks: after the delay it still needs the guardian's approval.
     t.fleet.propose_policy(&evil);
     t.env.ledger().with_mut(|l| l.sequence_number += 100);
+    assert_eq!(t.fleet.try_apply_policy().err().unwrap().unwrap(), LockError::NotApproved.into());
+    assert_eq!(t.fleet.policy(), policy(&t.env, "1"));
+    t.fleet.approve_policy();
     t.fleet.apply_policy();
     assert_eq!(t.fleet.policy(), evil);
 }
