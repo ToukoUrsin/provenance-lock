@@ -204,6 +204,92 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
   );
 }
 
+
+const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+const unhex = (h: string) => new Uint8Array((h.match(/../g) ?? []).map((x) => parseInt(x, 16)));
+async function postJson(path: string, body: unknown) {
+  const r = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({ error: 'Bad response' }));
+  if (!r.ok) throw new Error(j.error ?? 'Request failed');
+  return j;
+}
+
+function OwnLock({ s }: { s: State | null }) {
+  const keyRef = useRef<CryptoKeyPair | null>(null);
+  const [sess, setSess] = useState<any>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [res, setRes] = useState<any>(null);
+  const [signed, setSigned] = useState(0);
+  const [info, setInfo] = useState<{ version: string | null; fee: number | null } | null>(null);
+  const refresh = async (id: string) => { try { const r = await fetch('/api/own/state?id=' + id); if (r.ok) setInfo(await r.json()); } catch { /* ignore */ } };
+  const create = async () => {
+    setErr(null); setRes(null); setBusy('new');
+    try {
+      if (!crypto?.subtle) throw new Error('This browser has no WebCrypto.');
+      let kp: CryptoKeyPair;
+      try { kp = (await crypto.subtle.generateKey({ name: 'Ed25519' } as any, false, ['sign', 'verify'])) as CryptoKeyPair; }
+      catch { throw new Error('This browser cannot make Ed25519 keys (needs a current Chrome, Firefox or Safari).'); }
+      keyRef.current = kp;
+      const pub = new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey));
+      const r = await postJson('/api/own/new', { pubkey: hex(pub) });
+      setSess(r); setInfo({ version: r.version, fee: null }); refresh(r.id);
+    } catch (e: any) { setErr(String(e.message ?? e)); }
+    setBusy(null);
+  };
+  const go = async (kind: string) => {
+    if (!sess || !keyRef.current) return;
+    setErr(null); setRes(null); setBusy(kind); setSigned(0);
+    try {
+      let r = await postJson('/api/own/act', { id: sess.id, kind });
+      let n = 0;
+      while (r.need_signature) {
+        const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' } as any, keyRef.current.privateKey, unhex(r.need_signature)));
+        setSigned(++n);
+        r = await postJson('/api/own/sign', { id: sess.id, signature: hex(sig) });
+      }
+      if (r.error) throw new Error(r.error);
+      setRes(r.done); refresh(sess.id);
+    } catch (e: any) { setErr(String(e.message ?? e)); }
+    setBusy(null);
+  };
+  const buttons = [
+    { kind: 'own-backdoor', title: 'Sign a backdoor upgrade', detail: 'Your key signs upgrade(laptop build).' },
+    { kind: 'own-handover', title: 'Sign set_admin(thief)', detail: 'Your key tries to hand the admin role away.' },
+    { kind: 'own-fee', title: 'Sign set_fee', detail: 'An everyday call on the allow-list.' },
+    { kind: 'own-insider', title: 'Stage the hacked-laptop v99', detail: 'Really attested, never merged: you stage it, then try to upgrade.' },
+    { kind: 'own-upgrade', title: 'Ship the next release', detail: 'You stage it, the guardian approves, you sign the upgrade.' },
+  ];
+  return (
+    <section className="panel" id="own">
+      <h2>Lock your own contract. You hold the key.</h2>
+      <p className="sub">Your browser makes an Ed25519 key that never leaves it (WebCrypto, not exportable). The server deploys a fresh vault on testnet with a Provenance Account owned by your key as its admin, pays the fees from a new Friendbot account, and asks your browser to sign each authorization. The guardian is the demo's.</p>
+      {!sess ? (
+        <button className="primary" onClick={create} disabled={!!busy || !s?.canAct}>{busy === 'new' ? 'Making your key, deploying your contract… (about 20 s)' : 'Make my key and my contract'}</button>
+      ) : (
+        <>
+          <div className="legacy-card">
+            <div><span className="muted">Your key (public half)</span><b className="code">{short(sess.owner, 6)}</b></div>
+            <div><span className="muted">Your vault</span><a className="tx" href={`${s?.explorer}/contract/${sess.contract}`} target="_blank" rel="noreferrer">{short(sess.contract, 5)} ↗</a></div>
+            <div><span className="muted">Runs</span><b>v{info?.version ?? sess.version}</b></div>
+            <div><span className="muted">Admin</span><a className="tx" href={`${s?.explorer}/contract/${sess.account}`} target="_blank" rel="noreferrer">your Provenance Account {short(sess.account, 4)} ↗</a></div>
+          </div>
+          <div className="attacks">
+            {buttons.map((b) => (
+              <button key={b.kind} className="attack" onClick={() => go(b.kind)} disabled={!!busy}>
+                <b>{busy === b.kind ? (signed ? `Signed ${signed}× in your browser, sending…` : 'Preparing…') : b.title}</b>
+                <span>{b.detail}</span>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {err && <div className="result bad"><b>Could not run</b><p>{err}</p></div>}
+      {res && <LegacyResult s={s} r={res} />}
+    </section>
+  );
+}
+
 function LegacyResult({ s, r }: { s: State | null; r: any }) {
   if (r.error && !r.kind) return <div className="result bad"><b>Could not run</b><p>{r.error}</p></div>;
   if (r.done) return <div className="result"><b>Every release is installed</b><p>{r.message}</p></div>;
@@ -386,6 +472,7 @@ export function App() {
       </section>
 
       <Legacy s={s} busy={busy} run={run} result={lres} />
+      <OwnLock s={s} />
 
       <section className="panel facts">
         <h2>Measured</h2>

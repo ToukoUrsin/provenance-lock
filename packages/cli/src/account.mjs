@@ -28,7 +28,7 @@ export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */
     if (e.credentials?.type === 'sorobanCredentialsSourceAccount') { out.push(e); continue; }
     try {
       out.push(await authorizeEntry(e, async (/** @type {any} */ _pre, /** @type {Uint8Array} */ payload) => ({
-        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(ownerKp.sign(Buffer.from(payload))) })]),
+        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload)))) })]),
         address: account,
       }), latest + 100, net.passphrase, account));
     } catch (err) {
@@ -94,7 +94,7 @@ export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ up
 }
 
 /** The demo's actions against the ordinary contract whose admin is the account. */
-export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases, /** @type {(tag: string, installed?: string) => Promise<{approve: boolean, reason: string}>} */ reviewTag) {
+export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /** @type {any} */ guardianKp, /** @type {any} */ st, /** @type {(tag: string) => Promise<any>} */ release, /** @type {() => Promise<{tag: string, v: number[]}[]>} */ releases, /** @type {(tag: string, installed?: string) => Promise<{approve: boolean, reason: string}>} */ reviewTag, /** @type {any} */ feeKp = ownerKp) {
   const target = () => st.legacy.contract;
   const version = async () => String(await read(net, target(), 'version'));
   const why = (/** @type {any} */ r) => {
@@ -104,15 +104,15 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
   return {
     version,
     /** The stolen owner key asks the account to sign an upgrade to the backdoor. */
-    async backdoor() { return { kind: 'legacy-backdoor', ...why(await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(st.wasm.backdoor)])) }; },
+    async backdoor() { return { kind: 'legacy-backdoor', ...why(await callAsAccount(net, feeKp, ownerKp, st, 'upgrade', [hashScVal(st.wasm.backdoor)])) }; },
     /** The stolen owner key tries to hand the admin role to the thief. */
-    async handover() { return { kind: 'legacy-handover', ...why(await callAsAccount(net, ownerKp, ownerKp, st, 'set_admin', [new Address(ownerKp.publicKey()).toScVal()])) }; },
+    async handover() { return { kind: 'legacy-handover', ...why(await callAsAccount(net, feeKp, ownerKp, st, 'set_admin', [new Address(feeKp.publicKey()).toScVal()])) }; },
     /** An everyday admin action on the allow-list. */
     async fee() {
       const now = Number(await read(net, target(), 'fee').catch(() => -1));
       let fee = 10 + Math.floor(Math.random() * 40);
       if (fee === now) fee = now >= 49 ? 10 : now + 1;
-      const r = await callAsAccount(net, ownerKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
+      const r = await callAsAccount(net, feeKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
       return { kind: 'legacy-fee', fee, ...r };
     },
     /** A hacked laptop pushes v99.0.0 from an unmerged commit: attested, staged, reviewed, vetoed. */
@@ -121,13 +121,13 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       if (s0) await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
       const { asset, packed } = await release('v99.0.0');
       const { ensureWasm } = await import('./index.mjs');
-      await ensureWasm(net, ownerKp, await asset.load());
-      const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
+      await ensureWasm(net, feeKp, await asset.load());
+      const staged = await stageOnAccount(net, feeKp, ownerKp, st, asset.sha256, packed);
       if (!staged.ok) return { kind: 'legacy-insider', ok: false, staged };
       // The thief asks the account to sign the upgrade once the delay is over, with no approval: refused.
       const readyAt = staged.value?.ready_at ?? 0;
       for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
-      const early = why(await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]));
+      const early = why(await callAsAccount(net, feeKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]));
       const g = await reviewTag('v99.0.0');
       const v = g.approve ? null : await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
       return { kind: 'legacy-insider', tag: 'v99.0.0', staged: { tx: staged.tx }, executed_without_approval: { tx: early.tx, ok: early.ok, error: early.error }, guardian: g, vetoed: v ? { tx: v.hash, ok: v.ok } : null };
@@ -139,17 +139,17 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       if (!next) return { kind: 'legacy-upgrade', done: true, message: 'Every release is installed.' };
       const { asset, packed } = await release(next.tag);
       const { ensureWasm } = await import('./index.mjs');
-      await ensureWasm(net, ownerKp, await asset.load());
+      await ensureWasm(net, feeKp, await asset.load());
       const s0 = await read(net, st.legacy.account, 'staged', [new Address(target()).toScVal()]).catch(() => null);
       if (s0) await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
-      const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
+      const staged = await stageOnAccount(net, feeKp, ownerKp, st, asset.sha256, packed);
       if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
       const g = await reviewTag(next.tag, `v${cur.join('.')}`);
       if (!g.approve) { const v = await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal())); return { kind: 'legacy-upgrade', ok: false, guardian: g, vetoed: { tx: v.hash } }; }
       const ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal()));
       const readyAt = staged.value?.ready_at ?? 0;
       for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
-      const r = await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
+      const r = await callAsAccount(net, feeKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
       return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, approved_tx: ap.hash, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
     },
   };

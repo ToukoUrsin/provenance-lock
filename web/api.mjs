@@ -10,7 +10,8 @@ import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
 import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot } from '../packages/cli/src/demo.mjs';
 import { review } from '../packages/cli/src/guardian.mjs';
-import { legacyDemo } from '../packages/cli/src/account.mjs';
+import { legacyDemo, rulesScVal } from '../packages/cli/src/account.mjs';
+import { deploy, friendbot } from '../packages/cli/src/soroban.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 let st = JSON.parse(await readFile(new URL('deploy/testnet.json', ROOT), 'utf8'));
@@ -188,6 +189,44 @@ const makeLegacy = () => (keys.admin && keys.guardian && st.legacy
   : null);
 const legacy = makeLegacy();
 const ACTIONS = { backdoor: 'attackBackdoor', forge: 'attackForge', insider: 'attackInsider', foreign: 'attackForeign', downgrade: 'attackDowngrade', policy: 'attackPolicy', release: 'installNext' };
+
+// "Lock your own contract": the visitor's browser makes an ed25519 key (WebCrypto, never leaves the
+// browser). The server deploys a Provenance Account owned by that key plus an ordinary vault whose
+// admin is the account, pays the fees from a fresh Friendbot account per visitor, and asks the
+// browser to sign each authorization payload. The guardian is the demo's guardian.
+const own = new Map();
+const ownByIp = new Map();
+let ownHour = { at: Date.now(), n: 0 };
+const OWN_V2 = () => (demoSnapshot?.releases ?? []).find((/** @type {any} */ r) => r.tag === 'v2.0.0')?.sha256;
+const OWN_FNS = { 'own-backdoor': 'backdoor', 'own-handover': 'handover', 'own-fee': 'fee', 'own-upgrade': 'upgrade', 'own-insider': 'insider' };
+function ownSession(/** @type {string} */ id) { const s = own.get(id); if (!s) throw Object.assign(new Error('Unknown or expired session. Create a new key and contract.'), { status: 404 }); return s; }
+function emit(/** @type {any} */ s, /** @type {any} */ ev) { if (s.waiter) { const w = s.waiter; s.waiter = null; w(ev); } else s.queue.push(ev); }
+function nextEvent(/** @type {any} */ s) { if (s.queue.length) return Promise.resolve(s.queue.shift()); return within(new Promise((r) => (s.waiter = r)), 170000, 'The transaction'); }
+const remoteSigner = (/** @type {any} */ s) => ({
+  sign: (/** @type {Buffer} */ payload) => new Promise((res, rej) => {
+    const t = setTimeout(() => { s.pending = null; rej(new Error('No signature from the browser within 120 s.')); }, 120000);
+    s.pending = { payload: Buffer.from(payload).toString('hex'), res: (/** @type {Buffer} */ b) => { clearTimeout(t); res(b); } };
+    emit(s, { need_signature: s.pending.payload });
+  }),
+});
+async function ownNew(/** @type {string} */ pubHex, /** @type {string} */ ip) {
+  if (!/^[0-9a-f]{64}$/.test(pubHex)) throw Object.assign(new Error('pubkey must be 32 bytes of hex'), { status: 400 });
+  if (Date.now() - ownHour.at > 3600000) ownHour = { at: Date.now(), n: 0 };
+  const mine = (ownByIp.get(ip) ?? []).filter((/** @type {number} */ t) => Date.now() - t < 3600000);
+  if (mine.length >= 5 || ownHour.n >= 60) throw Object.assign(new Error('Too many new contracts this hour; try again later.'), { status: 429 });
+  ownByIp.set(ip, [...mine, Date.now()]); ownHour.n++;
+  const feeKp = Keypair.random();
+  await friendbot(net, feeKp.publicKey());
+  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
+  const account = await deploy(net, feeKp, st.wasm.account, [xdr.ScVal.scvBytes(Buffer.from(pubHex, 'hex')), new Address(st.guardian).toScVal(), new Address(st.verifier).toScVal(), rulesScVal(policy, ['upgrade'], ['set_fee'], 2, 17280)]);
+  const vault = await deploy(net, feeKp, /** @type {string} */ (OWN_V2()), [new Address(account.contractId).toScVal()]);
+  const id = Buffer.from(Keypair.random().rawPublicKey()).toString('hex').slice(0, 24);
+  const sst = { ...st, legacy: { account: account.contractId, contract: vault.contractId, delay: 2 } };
+  const s = { id, st: sst, feeKp, queue: [], waiter: null, pending: null, busy: false, at: Date.now() };
+  own.set(id, s);
+  for (const [k, v] of own) if (Date.now() - v.at > 3 * 3600000) own.delete(k);
+  return { id, account: account.contractId, contract: vault.contractId, txs: { account: account.hash, contract: vault.hash }, owner: pubHex, version: '2.0.0' };
+}
 const COOLDOWN_MS = 3000;
 const running = new Set();
 
@@ -209,6 +248,36 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       const tag = url.searchParams.get('tag') ?? '';
       if (!r || !tag) return send(res, 400, { error: 'Give a repository (owner/name) and a release tag.' });
       return send(res, 200, await within(live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined), 60000, 'Verifying'));
+    }
+    if (url.pathname === '/api/own/new' && req.method === 'POST') {
+      if (!keys.guardian) return send(res, 503, { error: 'This server has no testnet keys configured.' });
+      const { pubkey } = await body(req);
+      return send(res, 200, await within(ownNew(String(pubkey ?? '').toLowerCase(), String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress)), 90000, 'Deploying your contract'));
+    }
+    if (url.pathname === '/api/own/act' && req.method === 'POST') {
+      const { id, kind } = await body(req);
+      const s = ownSession(String(id));
+      const fn = typeof kind === 'string' && Object.hasOwn(OWN_FNS, kind) ? OWN_FNS[/** @type {keyof typeof OWN_FNS} */ (kind)] : null;
+      if (!fn) return send(res, 400, { error: 'unknown action' });
+      if (s.busy) return send(res, 409, { error: 'Your previous action is still running.' });
+      s.busy = true; s.queue = []; s.at = Date.now();
+      const d = legacyDemo(net, remoteSigner(s), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), s.st, (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2), (tag, installed) => review(st.demo_repo, tag, demoSnapshot, { installed }), s.feeKp);
+      /** @type {any} */ (d)[fn]().then((/** @type {any} */ r) => emit(s, { done: { ...r, kind: r.kind } })).catch((/** @type {any} */ e) => emit(s, { error: String(e?.message ?? e).slice(0, 300) })).finally(() => (s.busy = false));
+      return send(res, 200, await nextEvent(s));
+    }
+    if (url.pathname === '/api/own/sign' && req.method === 'POST') {
+      const { id, signature } = await body(req);
+      const s = ownSession(String(id));
+      if (!s.pending) return send(res, 400, { error: 'Nothing is waiting for a signature.' });
+      if (!/^[0-9a-f]{128}$/i.test(String(signature))) return send(res, 400, { error: 'signature must be 64 bytes of hex' });
+      const p = s.pending; s.pending = null; p.res(Buffer.from(String(signature), 'hex'));
+      return send(res, 200, await nextEvent(s));
+    }
+    if (url.pathname === '/api/own/state') {
+      const s = ownSession(String(url.searchParams.get('id')));
+      const v = await read(net, s.st.legacy.contract, 'version').catch(() => null);
+      const fee = await read(net, s.st.legacy.contract, 'fee').catch(() => null);
+      return send(res, 200, { version: v ? String(v) : null, fee: fee == null ? null : Number(fee) });
     }
     if (url.pathname === '/api/act' && req.method === 'POST') {
       if (!live) return send(res, 503, { error: 'This server has no testnet keys configured.' });

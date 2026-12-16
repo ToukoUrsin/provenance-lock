@@ -47,6 +47,10 @@ The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/test
 
 Refusals are submitted on purpose (not just simulated), so each one is a failed transaction anyone can open on stellar.expert. "Verify any release" on the site is the one read-only part: it runs the deployed verifier as a simulation (no fee, no transaction) on any public GitHub release you name. The film shows an earlier deployment of the same contracts (fleet [CAGLTLOH…](https://stellar.expert/explorer/testnet/contract/CAGLTLOHRG72I3R46TAURWTQANQOCWKEBYFQETDMMXSVQ6BBBV2EGO5Q), ids in [deploy/history](deploy/history/testnet-2026-12-15.json)); it was replaced twice since, when on-chain guardian approval was added for upgrades and then for policy changes.
 
+### Lock your own contract (you hold the key)
+
+The section "Lock your own contract" on the site gives you the owner key yourself. Your browser makes an Ed25519 key with WebCrypto (not exportable; it never leaves the browser). The server deploys a fresh lock-demo-vault v2.0.0 on testnet whose admin is a new Provenance Account owned by your public key, pays the fees from a new Friendbot account, and sends your browser each Soroban authorization payload to sign ([web/api.mjs](web/api.mjs), `/api/own/*`). With your own key: a backdoor upgrade fails (`#31` NotStaged), `set_admin(thief)` fails (`#30` NotAllowed), `set_fee` passes, the hacked-laptop v99.0.0 can be staged but your signed upgrade is refused (`#36` NotApproved) and the guardian vetoes it, and the next real release installs after you stage it and the guardian approves. The guardian is still the demo's.
+
 ## Already deployed? Lock it without changing its code
 
 Most upgradeable Soroban contracts already look like this: `admin.require_auth()`, then `update_current_contract_wasm`. For those, nothing in the contract has to change. Hand its admin role to a **Provenance Account** ([contracts/provenance-account](contracts/provenance-account/src/lib.rs)), a Soroban custom account whose `__check_auth` decides what the admin signature may approve:
