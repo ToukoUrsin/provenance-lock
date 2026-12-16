@@ -715,5 +715,25 @@
     "verifier": "CASP5CMRIQINYC4XJGW3AXSNIOUP32YIEQ5TCKSO3R5NXOD3SODMRLRW",
     "members": 200,
     "deployed_at": "2026-12-14T21:39:44.450Z"
+  },
+  "replay": {
+    "verifier": "CCFZ7X7FH7C2KA4LKEGAMVDYJ4FMVUYFNAX7T4SV4HXQ7RQUBFBVZK3Z",
+    "groups": 151,
+    "repos": 65,
+    "lockable_groups": 111,
+    "lockable_repos": 53,
+    "builds": 502,
+    "first": 111,
+    "installs": 109,
+    "same_build": 119,
+    "not_lockable_as_is": 93,
+    "refused": {
+      "NotATag": 8,
+      "WrongWorkflow": 43,
+      "WrongRef": 19
+    },
+    "refused_total": 70,
+    "groups_never_refused": 102,
+    "run_at": "2026-12-16T12:13:28.640Z"
   }
 }

@@ -4,14 +4,16 @@
 
 Live: https://hk-stellar-hacks-full-orb.fly.dev · Code: https://github.com/ToukoUrsin/provenance-lock
 
-In October 2024 malware made Radiant Capital's multisig signers sign malicious transactions; $50M was lost. On Stellar, a contract's admin key can replace its code with anything.
+Keys get stolen: in 2024 malware made Radiant Capital's multisig signers sign a malicious upgrade; $50M was lost. On Stellar, a contract's admin key can replace its code with anything.
 
-Provenance Lock adds what a thief cannot fake from a laptop: new wasm needs a GitHub Actions build attestation from the right repository, tag, workflow and artifact, logged in Sigstore's Rekor, for a newer version. The contract checks the whole proof itself with Soroban's SHA-256 and secp256r1 host functions. SEP-55 lets explorers check these proofs; here the contract enforces them.
+Provenance Lock adds what a thief cannot fake: new wasm needs a GitHub Actions build attestation from the right repository, ref, workflow and artifact, logged in Sigstore's Rekor, newer than the installed one. The contract checks the whole proof itself with Soroban's SHA-256 and secp256r1 host functions. SEP-55 lets explorers check these proofs; here the contract enforces them.
 
-**Try it:** 200 testnet contracts share one CAP-85 executable. With the admin key, install a backdoor, forge GitHub's cert, borrow another repo's proof, roll back, push a hacked-laptop release (unmerged, really attested) or repoint the policy: each is a failed transaction on stellar.expert, or a staged change that never runs without the guardian. A real release passes; all 200 switch in one transaction. Or lock your own contract with a browser-made key.
+**Try it:** 200 testnet contracts share one CAP-85 executable. With the admin key, install a backdoor, forge GitHub's cert, borrow another repo's proof, roll back, push a hacked-laptop release or repoint the policy: each fails on-chain, or never runs without the guardian. A real release switches all 200 in one transaction. Or lock your own contract with a browser-made key.
 
-**Already deployed?** No code change: make a Provenance Account the admin. We locked Reflector's attested oracle v6.0.1 on testnet: a backdoor update_contract fails, and Reflector's own attested v7.1.0 installs after the guardian approves it on-chain.
+**Strict mode:** pin the protected main branch and the contract alone refuses unmerged builds, no guardian. Live with RedStone's real adapter builds.
 
-**Measured** (numbers.json): 533 of 533 real build attestations from 66 Stellar repos verify; 67,140 tampered and 1066 forged copies refused; one check costs 12-13% of a transaction's CPU; 94 attested builds from 31 projects are on mainnet.
+**Already deployed?** Make a Provenance Account the admin, no code change. Reflector's attested oracle on testnet: a backdoor fails, its real next release installs.
 
-Limits: it trusts GitHub, Fulcio and Rekor; code merged into your protected branch passes; it guards the code path, not all admin calls. Demo: fleet releases use a self-hosted runner (the Reflector lock pins GitHub-hosted); one server holds the demo's admin and guardian keys.
+**Measured** (numbers.json): 533 of 533 real attestations from 66 repos verify; 67,140 tampered and 1066 forged copies refused; one check costs 12-13% of a transaction's CPU; 94 attested builds are on mainnet. Replaying 502 real builds: 102 of 111 lockable release histories pass unchanged.
+
+Limits: trusts GitHub, Fulcio, Rekor; merged code passes; guards code, not all admin calls. Demo: fleet releases use a self-hosted runner (GitHub-hosted is billing-locked here); one server holds the demo keys.

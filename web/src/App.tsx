@@ -214,6 +214,24 @@ async function postJson(path: string, body: unknown) {
   return j;
 }
 
+function Strict({ s }: { s: State | null }) {
+  const x = (s as any)?.strict; const rp = (s as any)?.replay;
+  if (!x) return null;
+  const r = x.cases.redstone, h = x.cases.hello;
+  const T = (hash: string, label: string) => <a className="tx" href={`${s!.explorer}/tx/${hash}`} target="_blank" rel="noreferrer">{label} ↗</a>;
+  return (
+    <section className="panel" id="strict">
+      <h2>Strict mode: merged code only, no guardian needed</h2>
+      <p className="sub">Pin the protected main branch instead of release tags. The contract then refuses any build that did not come from exactly <code>refs/heads/main</code>, and orders builds by the time Sigstore's log signed them. Shown with real recorded GitHub-hosted attestations of two public projects (this account's GitHub Actions are billing-locked).</p>
+      <div className="attacks">
+        {r && <div className="result good"><b>RedStone's price-feed adapter</b><p>Newer main build installed; the older build refused (Downgrade); RedStone's sibling price-feed contract refused (WrongArtifact).</p><div className="links">{T(r.upgrade.tx, 'Installed')}{r.older && T(r.older.tx, 'Older: refused')}{r.sibling && T(r.sibling.tx, 'Sibling: refused')}</div></div>}
+        {h && <div className="result good"><b>fnando/stellar-hello</b><p>Same workflow, built from main and from tags. Main build installed; a genuine tag build refused (WrongRef).</p><div className="links">{T(h.upgrade.tx, 'Installed')}{h.tag_build && T(h.tag_build.tx, 'Tag build: refused')}{h.older && T(h.older.tx, 'Older: refused')}</div></div>}
+      </div>
+      {rp && <p className="sub small">Replay of real release histories: {rp.builds} attested builds of {rp.groups} contracts from {rp.repos} repositories, run through the deployed verifier with each team's own usual release path. {rp.groups_never_refused} of {rp.lockable_groups} lockable contract histories would have installed every new build with no refusal; {rp.refused_total} builds would have been refused (another workflow, another ref, pre-release tags). <code>node scripts/replay.mjs</code></p>}
+    </section>
+  );
+}
+
 function OwnLock({ s }: { s: State | null }) {
   const keyRef = useRef<CryptoKeyPair | null>(null);
   const [sess, setSess] = useState<any>(null);
@@ -476,6 +494,7 @@ export function App() {
 
       <Legacy s={s} busy={busy} run={run} result={lres} />
       <OwnLock s={s} />
+      <Strict s={s} />
 
       <section className="panel facts">
         <h2>Measured</h2>
