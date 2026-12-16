@@ -151,7 +151,7 @@ function VerifyRelease() {
       {r && (
         <div className={`result ${r.ok ? 'good' : 'bad'}`}>
           {r.failed ? <><b>Could not verify</b><p>{r.error}</p></>
-            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p><div className="links">{r.cpu > 0 && <span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>}{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
+            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p>{r.note && <p className="small">{r.note}</p>}<div className="links">{r.cpu > 0 && <span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>}{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
             : <><b>Refused</b><p>{r.why}</p><span className="code">{r.asset} · {r.error}</span></>}
         </div>
       )}
@@ -326,7 +326,7 @@ export function App() {
       { n: nums.bundles?.verified && nums.bundles?.total ? `${nums.bundles.verified} of ${nums.bundles.total}` : '…', l: `real GitHub attestations from ${nums.bundles?.repos ?? '…'} Stellar projects verify on-chain` },
       { n: nums.fuzz?.rejected ? nums.fuzz.rejected.toLocaleString('en-US') : '…', l: 'tampered copies tried, every one refused' },
       { n: nums.cost?.limit_share_median ? `${nums.cost.limit_share_median}%` : '…', l: "of one transaction's compute budget per check (median)" },
-      { n: nums.census?.attested_live ?? '…', l: 'attested builds already running on mainnet' },
+      { n: nums.census?.attested_live ?? '…', l: 'attested builds already uploaded to mainnet' },
     ],
     [nums],
   );
@@ -412,7 +412,7 @@ export function App() {
                 </li>
               ))}
           </ul>
-          <p className="sub small">{nums.census.attested_live} attested builds live on mainnet across {new Set((nums.census.live as { repo: string }[]).map((l) => l.repo)).size} repositories, found by checking every attested release wasm ({nums.census.attested_wasms}) against mainnet contract code.</p>
+          <p className="sub small">{nums.census.attested_live} attested builds are uploaded to mainnet as contract code, across {new Set((nums.census.live as { repo: string }[]).map((l) => l.repo)).size} repositories, found by checking every attested release wasm ({nums.census.attested_wasms}) against mainnet contract code. {nums.census.live_release_tag} of them were built from a vX.Y.Z release tag, which the default lock policy accepts as it is.</p>
         </section>
       )}
 

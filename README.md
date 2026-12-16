@@ -10,6 +10,10 @@ On 16 October 2024 Radiant Capital lost about $50 million. Weeks earlier a devel
 
 Keys get stolen. On Stellar, whoever holds a contract's admin key can call `update_current_contract_wasm` and replace its code with anything. Provenance Lock adds a second requirement the thief cannot meet from a laptop: **the new wasm must come with a GitHub Actions build attestation from the right repository, ref and workflow, recorded in Sigstore's public Rekor log, for a newer release.**
 
+## Why not just a multisig and a timelock?
+
+Radiant had a multisig. Its developers' devices "were used to sign fraudulent transactions during a routine multi-signature emissions adjustment process", and the malware "deceived the Safe{Wallet} verification", showing legitimate transactions while the malicious ones were signed ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/)). A multisig counts signatures; it cannot tell what code it is approving. Provenance Lock checks the code itself: the contract refuses any wasm that GitHub did not build from your repository's release, however many keys sign. A guardian still helps against a genuine release pushed from a hacked laptop, so the lock uses one (on-chain approval), but even a fooled or stolen guardian key can only approve builds that already passed the attestation check.
+
 ## Measured
 
 From [numbers.json](numbers.json) (`make measure`, measured 2026-12-14):
@@ -22,8 +26,8 @@ From [numbers.json](numbers.json) (`make measure`, measured 2026-12-14):
 | Look-alike certificate: a real one with the attacker's key, statement re-signed | refused 533 of 533 |
 | Real certificate with its repository id rewritten | refused 533 of 533 |
 | One flipped byte in any signed field (cert, statement, signature, log entry, checkpoint, proof) | **67,140 of 67,140** refused |
-| Cost of one check in the compiled verifier under Soroban metering | median 48.9M CPU instructions = **12.2%** of the 400M per-transaction limit (max 13.1%) |
-| Attested Soroban wasms already uploaded to mainnet as contract code | **94** of 313, from 31 repositories |
+| Cost of one check in the compiled verifier under Soroban metering | median 48.9M CPU instructions = **12.2%** of the 400M per-transaction limit (max 13.1%); a live testnet simulation adds the contract-call overhead and reports about 50-53M (12.5-13.2%) |
+| Attested Soroban wasms already uploaded to mainnet as contract code | **94** of 313, from 31 repositories; **55** of them (22 repositories) built from a vX.Y.Z release tag, which the default lock policy accepts as it is |
 
 The baseline today is an admin-key-only upgrade: it accepts every one of those swapped, foreign and forged builds.
 
@@ -71,7 +75,7 @@ Not one line of Reflector's code changed. This is our own deployment of their op
 
 ## Who it is for
 
-Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 94 builds that GitHub Actions attested are already uploaded to mainnet as contract code, from 31 repositories, so these projects already have the proof the lock checks; each would add the one-line check to its upgrade function (one ordinary upgrade) and keep its release process: [stellar-registry/perch](https://github.com/stellar-registry/perch), [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [zenith-protocols/orbit-contracts](https://github.com/zenith-protocols/orbit-contracts), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [blend-capital/blend-contracts-v2](https://github.com/blend-capital/blend-contracts-v2), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity) and 19 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
+Any team whose contract has an admin who can upgrade it: protocols, oracles, stablecoin and RWA issuers, vaults. 94 builds that GitHub Actions attested are already uploaded to mainnet as contract code, from 31 repositories. 55 of them, from 22 repositories, were built from a vX.Y.Z release tag, so those teams already produce exactly the proof the lock checks and would add one call to their upgrade function (one ordinary upgrade) without changing how they release. The other 39 are branch builds or use other tag names (`contracts-v0.3.0`, `v1.1`) and would first need to release from vX.Y.Z tags. Each entry's source ref is in numbers.json. Repositories: [stellar-registry/perch](https://github.com/stellar-registry/perch), [redstone-finance/redstone-public-contracts](https://github.com/redstone-finance/redstone-public-contracts), [pointgroup-labs/alula](https://github.com/pointgroup-labs/alula), [0xDanomite/alloy-stellar](https://github.com/0xDanomite/alloy-stellar), [FredericRezeau/xray-games](https://github.com/FredericRezeau/xray-games), [rajdeep-singha/sXLM](https://github.com/rajdeep-singha/sXLM), [zenith-protocols/orbit-contracts](https://github.com/zenith-protocols/orbit-contracts), [BLNT-Protocol/blnt-contracts-v3](https://github.com/BLNT-Protocol/blnt-contracts-v3), [reflector-network/reflector-contract](https://github.com/reflector-network/reflector-contract), [Consulting-Manao/chimpdao-contracts](https://github.com/Consulting-Manao/chimpdao-contracts), [blend-capital/blend-contracts-v2](https://github.com/blend-capital/blend-contracts-v2), [skyhitz/hitz-gravity](https://github.com/skyhitz/hitz-gravity) and 19 more (full list in [numbers.json](numbers.json), `census.live`). New teams can start from [examples/release.yml](examples/release.yml).
 
 ## Use it in your contract
 
@@ -135,7 +139,7 @@ Needs Rust with the `wasm32v1-none` target, Stellar CLI 30.0.1 and Node 22.12+.
 npm install
 make test          # builds the contracts, runs all Rust tests (fleet logic, 533 real attestations, on-chain cost)
 make measure       # regenerates numbers.json (needs network for the mainnet census)
-node scripts/deploy-testnet.mjs --members 200   # your own fleet on testnet (Friendbot-funded keys in deploy/keys.testnet.json)
+node scripts/deploy-testnet.mjs --members 200   # your own fleet on testnet (Friendbot-funded keys in deploy/keys.testnet.json, git-ignored and never committed)
 node scripts/attacks.mjs                        # the attacks against it
 GUARDIAN_SECRET=... node scripts/guardian.mjs --repo OWNER/REPO --fleet C...   # the guardian bot (approves releases on the default branch, vetoes the rest)
 cd web && npx vite build && cd .. && ADMIN_SECRET=... GUARDIAN_SECRET=... node web/server.mjs   # the demo site on :8080

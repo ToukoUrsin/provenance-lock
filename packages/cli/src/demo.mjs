@@ -296,7 +296,16 @@ export function demo(net, admin, guardian, st, data) {
       } catch {
         cpu = Number(sim.cost?.cpuInsns ?? 0);
       }
-      return { repo: r, tag, asset: a.name, wasm: sha, ok: true, claims: scValToNative(sim.result.retval), cpu, rekor_index: packed.log_index?.toString() ?? null };
+      const claims = scValToNative(sim.result.retval);
+      const ref = String(claims?.git_ref ?? '');
+      const lockable = /^refs\/tags\/v\d+\.\d+\.\d+$/.test(ref);
+      return {
+        repo: r, tag, asset: a.name, wasm: sha, ok: true, claims, cpu,
+        rekor_index: packed.log_index?.toString() ?? null, rekor_tree_leaf: packed.leaf_index?.toString() ?? null,
+        lockable,
+        note: lockable ? `Built from release tag ${ref.slice(10)}: a lock with the default policy (refs/tags/v + a newer version) accepts this build as it is.`
+          : `The attestation is real, but it was built from ${ref || 'an unknown ref'}, not a vX.Y.Z release tag: the default lock policy (refs/tags/v + a newer version) would refuse it. Release from a vX.Y.Z tag to use the lock.`,
+      };
     },
     /** A genuine attestation, from another project's repository. */
     async attackForeign() {

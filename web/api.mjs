@@ -63,7 +63,7 @@ const within = (/** @type {Promise<any>} */ p, /** @type {number} */ ms, /** @ty
   Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error(`${what} took too long; try again.`), { status: 504 })), ms))]);
 
 function serial(/** @type {() => Promise<any>} */ fn) {
-  if (queued >= 4) return Promise.reject(Object.assign(new Error('Busy: a few transactions are already running. Try again in a minute.'), { status: 429 }));
+  if (queued >= 10) return Promise.reject(Object.assign(new Error('Busy: ten transactions are already waiting. Try again in a minute.'), { status: 429 }));
   queued++;
   const run = () => within(fn(), 150000, 'The transaction');
   const p = chain.then(run, run);
@@ -216,18 +216,10 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       const lfn = LEGACY[/** @type {keyof typeof LEGACY} */ (kind)];
       const fn = ACTIONS[/** @type {keyof typeof ACTIONS} */ (kind)];
       if (!fn && !(lfn && legacy)) return send(res, 400, { error: 'unknown action' });
+      // Every request waits its turn in one queue (the admin account signs one transaction at a
+      // time); nobody is turned away because someone else, or a shared IP, is mid-transaction.
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
-      if (running.has(ip)) return send(res, 429, { error: 'Your previous transaction is still running. Wait for its result.' });
-      const wait = (lastByIp.get(ip) ?? 0) + COOLDOWN_MS - Date.now();
-      if (wait > 0) {
-        res.setHeader('retry-after', String(Math.ceil(wait / 1000)));
-        return send(res, 429, { error: `Try again in ${Math.ceil(wait / 1000)} s.`, retryAfter: Math.ceil(wait / 1000) });
-      }
-      running.add(ip);
-      const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => {
-        running.delete(ip);
-        lastByIp.set(ip, Date.now());
-      });
+      const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
       if (kind === 'release' && result.done) resetWhenDone();
       log.push({ at: new Date().toISOString(), kind, tx: result.tx ?? result.proposed?.tx ?? result.staged?.tx, error: result.error ?? null, ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;

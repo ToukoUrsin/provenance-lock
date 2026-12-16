@@ -109,7 +109,9 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
     async handover() { return { kind: 'legacy-handover', ...why(await callAsAccount(net, ownerKp, ownerKp, st, 'set_admin', [new Address(ownerKp.publicKey()).toScVal()])) }; },
     /** An everyday admin action on the allow-list. */
     async fee() {
-      const fee = 10 + Math.floor(Math.random() * 40);
+      const now = Number(await read(net, target(), 'fee').catch(() => -1));
+      let fee = 10 + Math.floor(Math.random() * 40);
+      if (fee === now) fee = now >= 49 ? 10 : now + 1;
       const r = await callAsAccount(net, ownerKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
       return { kind: 'legacy-fee', fee, ...r };
     },
