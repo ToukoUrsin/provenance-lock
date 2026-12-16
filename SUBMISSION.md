@@ -8,7 +8,7 @@ In 2024 malware made Radiant Capital's signers hand control to an attacker, who 
 
 Provenance Lock adds what a thief cannot fake: new wasm needs a GitHub Actions build attestation from the right repository, ref, workflow and artifact, logged in Sigstore's Rekor, newer than the installed one. Contracts check the proof themselves with Soroban's SHA-256 and secp256r1 host functions; SEP-55 only lets explorers do it.
 
-**Same stolen key, two vaults**, 5,000 testnet XLM each: the plain one is drained by a backdoor upgrade; the locked one refuses it and keeps its XLM.
+**Same stolen key, two vaults** (5,000 testnet XLM each): the plain one is drained by a backdoor upgrade; the locked one refuses it.
 
 **Try it:** 200 contracts share a CAP-85 executable. With the admin key, install a backdoor, forge GitHub's cert, borrow another repo's proof, roll back, push a hacked-laptop release or repoint the policy: each fails on-chain or never runs without the guardian. A real release switches all 200 in one transaction. Or use your browser's own key.
 
