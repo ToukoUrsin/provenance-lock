@@ -333,6 +333,7 @@ export function demo(net, admin, guardian, st, data) {
       const warnings = [
         ...(onMain === false ? [`Commit ${String(claims?.commit ?? '').slice(0, 7)} is not on the default branch: the guardian would veto this release, so it never runs.`] : []),
         ...(!hosted ? ['Built on a self-hosted runner: a policy that pins github-hosted runners refuses it.'] : []),
+        ...(/\/\.github\/workflows\/[^@]+@refs\/heads\//.test(String(claims?.workflow ?? '')) && !String(claims?.workflow ?? '').startsWith(`https://github.com/${r}/`) ? [`Built by another repository's workflow pinned to a branch (${String(claims?.workflow).replace('https://github.com/', '')}): that repository is part of what you trust; pin it at a tag or commit if you can.`] : []),
       ];
       return {
         repo: r, tag, asset: a.name, wasm: sha, ok: true, claims, cpu,
