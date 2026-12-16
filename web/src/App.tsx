@@ -263,15 +263,37 @@ function OwnLock({ s }: { s: State | null }) {
       let r = await postJson('/api/own/act', { id: sess.id, kind, account: sess.account, contract: sess.contract });
       let n = 0;
       setSigning([]);
+      const testnetId = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('Test SDF Network ; September 2015'))));
+      // Contract strkey (C...) -> its 32-byte id (base32, version byte and checksum dropped).
+      const cid = (s: string) => { const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; let bits = 0, val = 0; const out: number[] = []; for (const ch of s) { val = (val << 5) | A.indexOf(ch); bits += 5; if (bits >= 8) { out.push((val >>> (bits - 8)) & 255); bits -= 8; } } return hex(new Uint8Array(out.slice(1, 33))); };
       while (r.need_signature) {
-        setSigning((x) => [...x, r.what ?? 'a contract call']);
+        // Check what we are asked to sign: hash the preimage ourselves, read the call from its XDR,
+        // and sign only a testnet call on our own vault or our own account.
+        if (!r.preimage) throw new Error('The server sent no preimage; not signing blind.');
+        const raw = Uint8Array.from(atob(r.preimage), (c) => c.charCodeAt(0));
+        const h = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', raw)));
+        if (h !== r.need_signature) throw new Error('The payload does not match its preimage; refused to sign.');
+        const dv = new DataView(raw.buffer);
+        // HashIdPreimage: type(4) | networkId(32) | nonce(8) | expiration(4) | [type 10: signer ScAddress type(4)=1 + id(32)]
+        // | invocation: fn type(4)=0 | ScAddress type(4)=1 | contract id(32) | symbol len(4) | name
+        const ty = dv.getInt32(0);
+        if (ty !== 9 && ty !== 10) throw new Error('Not a contract-call authorization; refused to sign.');
+        if (hex(raw.slice(4, 36)) !== testnetId) throw new Error('Not a testnet authorization; refused to sign.');
+        let o = 48;
+        if (ty === 10) { if (dv.getInt32(o) !== 1 || hex(raw.slice(o + 4, o + 36)) !== cid(sess.account)) throw new Error('This authorization is not for your account; refused to sign.'); o += 36; }
+        if (dv.getInt32(o) !== 0 || dv.getInt32(o + 4) !== 1) throw new Error('Not a contract-call authorization; refused to sign.');
+        const targetId = hex(raw.slice(o + 8, o + 40));
+        const name = new TextDecoder().decode(raw.slice(o + 44, o + 44 + dv.getUint32(o + 40)));
+        const target = targetId === cid(sess.contract) ? sess.contract : targetId === cid(sess.account) ? sess.account : null;
+        if (!target) throw new Error(`Asked to authorize ${name} on a contract that is not yours; refused to sign.`);
+        setSigning((x) => [...x, `${name}() on ${target === sess.contract ? 'your vault' : 'your account'} ${target.slice(0, 5)}…${target.slice(-4)} (decoded and hash-checked here)`]);
         const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' } as any, keyRef.current.privateKey, unhex(r.need_signature)));
         setSigned(++n);
         r = await postJson('/api/own/sign', { id: sess.id, signature: hex(sig) });
       }
       if (r.error) throw new Error(r.error);
       setRes(r.done); refresh(sess.id);
-    } catch (e: any) { setErr(String(e.message ?? e)); }
+    } catch (e: any) { setErr(String(e.message ?? e)); fetch('/api/own/sign', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: sess.id, refuse: String(e.message ?? e) }) }).catch(() => {}); }
     setBusy(null);
   };
   const buttons = [

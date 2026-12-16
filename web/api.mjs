@@ -217,10 +217,12 @@ async function ownRevive(/** @type {any} */ b) {
 function emit(/** @type {any} */ s, /** @type {any} */ ev) { if (s.waiter) { const w = s.waiter; s.waiter = null; w(ev); } else s.queue.push(ev); }
 function nextEvent(/** @type {any} */ s) { if (s.queue.length) return Promise.resolve(s.queue.shift()); return within(new Promise((r) => (s.waiter = r)), 170000, 'The transaction'); }
 const remoteSigner = (/** @type {any} */ s) => ({
-  sign: (/** @type {Buffer} */ payload, /** @type {string} */ what) => new Promise((res, rej) => {
+  sign: (/** @type {Buffer} */ payload, /** @type {string} */ what, /** @type {any} */ pre) => new Promise((res, rej) => {
     const t = setTimeout(() => { s.pending = null; rej(new Error('No signature from the browser within 120 s.')); }, 120000);
-    s.pending = { payload: Buffer.from(payload).toString('hex'), res: (/** @type {Buffer} */ b) => { clearTimeout(t); res(b); } };
-    emit(s, { need_signature: s.pending.payload, what: what ?? 'a contract call' });
+    s.pending = { payload: Buffer.from(payload).toString('hex'), res: (/** @type {Buffer} */ b) => { clearTimeout(t); res(b); }, rej: (/** @type {Error} */ e) => { clearTimeout(t); rej(e); } };
+    let preimage = null;
+    try { preimage = pre ? pre.toXDR('base64') : null; } catch { preimage = null; }
+    emit(s, { need_signature: s.pending.payload, what: what ?? 'a contract call', preimage });
   }),
 });
 async function ownNew(/** @type {string} */ pubHex, /** @type {string} */ ip) {
@@ -282,9 +284,10 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       return send(res, 200, await nextEvent(s));
     }
     if (url.pathname === '/api/own/sign' && req.method === 'POST') {
-      const { id, signature } = await body(req);
+      const { id, signature, refuse } = await body(req);
       const s = ownSession(String(id));
       if (!s.pending) return send(res, 400, { error: 'Nothing is waiting for a signature.' });
+      if (refuse) { const p = s.pending; s.pending = null; p.rej?.(new Error('Your browser refused to sign: ' + String(refuse).slice(0, 200))); return send(res, 200, await nextEvent(s)); }
       if (!/^[0-9a-f]{128}$/i.test(String(signature))) return send(res, 400, { error: 'signature must be 64 bytes of hex' });
       const p = s.pending; s.pending = null; p.res(Buffer.from(String(signature), 'hex'));
       return send(res, 200, await nextEvent(s));

@@ -28,8 +28,8 @@ export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */
   for (const e of entries) {
     if (e.credentials?.type === 'sorobanCredentialsSourceAccount') { out.push(e); continue; }
     try {
-      out.push(await authorizeEntry(e, async (/** @type {any} */ _pre, /** @type {Uint8Array} */ payload) => ({
-        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload), desc ?? what(e)))) })]),
+      out.push(await authorizeEntry(e, async (/** @type {any} */ pre, /** @type {Uint8Array} */ payload) => ({
+        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload), desc ?? what(e), pre))) })]),
         address: account,
       }), latest + 100, net.passphrase, account));
     } catch (err) {
