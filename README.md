@@ -32,7 +32,7 @@ From [numbers.json](numbers.json) (`make measure`, measured 2026-12-14):
 
 | | |
 |---|---|
-| Real GitHub attestations of Soroban release wasms that verify on-chain | **533 of 533**, from 66 repositories (every public build attestation we found; 13 timestamp-only bundles without a Rekor proof and 7 SBOM attestations were skipped) |
+| Real GitHub attestations of Soroban release wasms that verify on-chain | **533 of 533**, from 66 repositories (31 of them are this demo's own lock-demo-vault releases; 502 come from 65 other teams' repositories) (every public build attestation we found; 13 timestamp-only bundles without a Rekor proof and 7 SBOM attestations were skipped) |
 | Same attestation, swapped wasm (a laptop build) | refused 533 of 533 |
 | Genuine attestation from another repository | refused 533 of 533 |
 | Look-alike certificate: a real one with the attacker's key, statement re-signed | refused 533 of 533 |

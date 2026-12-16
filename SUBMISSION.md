@@ -16,6 +16,6 @@ Provenance Lock adds what a thief cannot fake: new wasm needs a GitHub Actions b
 
 **Already deployed?** Make a Provenance Account the admin, no code change. Our testnet copy of Reflector's oracle: a backdoor fails, its real next release installs.
 
-**Measured** (numbers.json): 533 of 533 real attestations from 66 repos verify; 67,140 tampered and 1066 forged copies refused; a check costs 12-13% of a transaction's CPU. Replaying 502 real builds under each team's own release path: 36 of 45 upgrade histories pass unchanged.
+**Measured** (numbers.json): 533 of 533 real attestations (502 from 65 other teams' repos) verify; 67,140 tampered and 1066 forged copies refused; a check costs 12-13% of a transaction's CPU. Replaying 502 real builds under each team's own release path: 36 of 45 upgrade histories pass unchanged.
 
 Limits: trusts GitHub, Fulcio, Rekor; merged code passes; guards code, not all admin calls. Demo: fleet releases use a self-hosted runner (hosted runners are billing-locked here); one server holds the demo keys.
