@@ -276,7 +276,7 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       if (s.busy) return send(res, 409, { error: 'Your previous action is still running.' });
       s.busy = true; s.queue = []; s.at = Date.now();
       const d = legacyDemo(net, remoteSigner(s), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), s.st, (tag) => demoRelease(st.demo_repo, tag), async () => (await releases(st.demo_repo)).filter((/** @type {any} */ r) => r.v[0] >= 2), (tag, installed) => review(st.demo_repo, tag, demoSnapshot, { installed }), s.feeKp);
-      /** @type {any} */ (d)[fn]().then((/** @type {any} */ r) => emit(s, { done: { ...r, kind: r.kind } })).catch((/** @type {any} */ e) => emit(s, { error: String(e?.message ?? e).slice(0, 300) })).finally(() => (s.busy = false));
+      /** @type {any} */ (d)[fn]().then((/** @type {any} */ r) => emit(s, { done: { ...r, kind: r.kind, action: kind } })).catch((/** @type {any} */ e) => emit(s, { error: String(e?.message ?? e).slice(0, 300) })).finally(() => (s.busy = false));
       return send(res, 200, await nextEvent(s));
     }
     if (url.pathname === '/api/own/sign' && req.method === 'POST') {

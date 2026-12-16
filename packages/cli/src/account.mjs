@@ -21,15 +21,15 @@ import { submit, contractErrorCode, call, hashScVal, bundleScVal, ledgerEntriesR
 const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
 
 /** Sets the account's signature (its owner's ed25519 key over the auth payload) on entries that name it. */
-export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */ entries, /** @type {string} */ account, /** @type {any} */ ownerKp) {
-  const what = (/** @type {any} */ e) => { try { const f = e.rootInvocation().function().contractFn(); return `${Address.fromScAddress(f.contractAddress()).toString()}.${f.functionName().toString()}(${f.args().length} args)`; } catch { return 'a contract call'; } };
+export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */ entries, /** @type {string} */ account, /** @type {any} */ ownerKp, /** @type {string=} */ desc) {
+  const what = (/** @type {any} */ e) => { try { const inv = typeof e.rootInvocation === 'function' ? e.rootInvocation() : e.rootInvocation; const fn = typeof inv.function === 'function' ? inv.function() : inv.function; const f = typeof fn.contractFn === 'function' ? fn.contractFn() : fn.value(); const name = f.functionName().toString(); const to = Address.fromScAddress(f.contractAddress()).toString(); const sub = (typeof inv.subInvocations === 'function' ? inv.subInvocations() : []).length; return `${name} on ${to.slice(0, 5)}…${to.slice(-4)}${sub ? ` (+${sub} inner call)` : ''}`; } catch { return 'a contract call'; } };
   const latest = (await net.server.getLatestLedger()).sequence;
   const out = [];
   for (const e of entries) {
     if (e.credentials?.type === 'sorobanCredentialsSourceAccount') { out.push(e); continue; }
     try {
       out.push(await authorizeEntry(e, async (/** @type {any} */ _pre, /** @type {Uint8Array} */ payload) => ({
-        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload), what(e)))) })]),
+        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload), desc ?? what(e)))) })]),
         address: account,
       }), latest + 100, net.passphrase, account));
     } catch (err) {
@@ -60,7 +60,7 @@ export async function callAsAccount(/** @type {any} */ net, /** @type {any} */ f
   const op0 = Operation.invokeContractFunction({ contract: target, function: fn, args });
   const rec = await net.server.simulateTransaction(new TransactionBuilder(src, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op0).setTimeout(60).build());
   if (rpc.Api.isSimulationError(rec)) throw new Error(`recording simulation failed: ${rec.error}`);
-  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp);
+  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp, `${fn}(…) on ${target.slice(0, 5)}…${target.slice(-4)}, as its admin`);
   const op = Operation.invokeContractFunction({ contract: target, function: fn, args, auth });
   const tx = new TransactionBuilder(await net.server.getAccount(feeKp.publicKey()), { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(120).build();
   const sim = await net.server.simulateTransaction(tx);
@@ -180,7 +180,7 @@ export async function stageOnAccount(/** @type {any} */ net, /** @type {any} */ 
   const op0 = Operation.invokeContractFunction({ contract: account, function: 'stage_upgrade', args });
   const rec = await net.server.simulateTransaction(new TransactionBuilder(src, { fee: BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op0).setTimeout(60).build());
   if (rpc.Api.isSimulationError(rec)) return { ok: false, error: String(rec.error).slice(0, 300), code: contractErrorCode(rec.error) };
-  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp);
+  const auth = await signAsAccount(net, /** @type {any} */ (rec).result.auth, account, ownerKp, `stage_upgrade(wasm ${wasmHex.slice(0, 8)}…) on your account`);
   const r = await submit(net, feeKp, Operation.invokeContractFunction({ contract: account, function: 'stage_upgrade', args, auth }));
   return { ok: r.ok, tx: r.hash, explorer: r.explorer, value: r.value };
 }

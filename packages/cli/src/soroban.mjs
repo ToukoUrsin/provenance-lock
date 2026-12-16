@@ -82,7 +82,27 @@ export { scValToNative, Keypair };
  * sorobanData: submit with these resources without simulating (used to put a call that is
  * expected to fail on-chain, so the refusal is a public failed transaction).
  */
+const signerChains = new Map();
+/** One transaction at a time per signing account (shared keys are used by several visitors at once), with one retry when the sequence number raced or the transaction never landed. */
 export async function submit(net, signer, op, o = {}) {
+  const k = signer.publicKey();
+  const prev = signerChains.get(k) ?? Promise.resolve();
+  const run = async () => {
+    try {
+      const r = await submitOnce(net, signer, op, o);
+      if (r.status === 'NOT_FOUND') return await submitOnce(net, signer, op, o);
+      return r;
+    } catch (e) {
+      if (/txBadSeq|txTooLate|NOT_FOUND/i.test(String(/** @type {any} */ (e)?.message ?? e))) return await submitOnce(net, signer, op, o);
+      throw e;
+    }
+  };
+  const p = prev.then(run, run);
+  signerChains.set(k, p.catch(() => {}));
+  return p;
+}
+
+async function submitOnce(net, signer, op, o = {}) {
   const account = await net.server.getAccount(signer.publicKey());
   let tx = new TransactionBuilder(account, { fee: o.fee ?? BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(120);
   if (o.sorobanData) tx = tx.setSorobanData(o.sorobanData);
@@ -101,6 +121,7 @@ export async function submit(net, signer, op, o = {}) {
   built.sign(signer, ...(o.signers ?? []));
   const sent = await net.server.sendTransaction(built);
   if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.errorResult?.result().switch().name}`);
+  if (sent.status === 'TRY_AGAIN_LATER') throw new Error('send failed: NOT_FOUND (try again later)');
   const res = await net.server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1500 });
   const out = { hash: sent.hash, status: res.status, ledger: /** @type {any} */ (res).ledger, explorer: `${net.explorer}/tx/${sent.hash}`, simError };
   if (res.status === 'SUCCESS') {
