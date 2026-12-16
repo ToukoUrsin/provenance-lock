@@ -260,7 +260,7 @@ function OwnLock({ s }: { s: State | null }) {
     { kind: 'own-backdoor', title: 'Sign a backdoor upgrade', detail: 'Your key signs upgrade(laptop build).' },
     { kind: 'own-handover', title: 'Sign set_admin(thief)', detail: 'Your key tries to hand the admin role away.' },
     { kind: 'own-fee', title: 'Sign set_fee', detail: 'An everyday call on the allow-list.' },
-    { kind: 'own-insider', title: 'Stage the hacked-laptop v99', detail: 'Really attested, never merged: you stage it, then try to upgrade.' },
+    { kind: 'own-insider', title: 'Stage the hacked-laptop v99', detail: 'Really attested, never merged: it gets staged, the upgrade is refused.' },
     { kind: 'own-upgrade', title: 'Ship the next release', detail: 'You stage it, the guardian approves, you sign the upgrade.' },
   ];
   return (
