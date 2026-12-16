@@ -151,7 +151,7 @@ function VerifyRelease() {
       {r && (
         <div className={`result ${r.ok ? 'good' : 'bad'}`}>
           {r.failed ? <><b>Could not verify</b><p>{r.error}</p></>
-            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p>{r.note && <p className="small">{r.note}</p>}<div className="links">{r.cpu > 0 && <span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>}{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
+            : r.ok ? <><b>Passes the on-chain check</b><p>{r.asset}: built by GitHub Actions from {r.claims.git_ref} at commit {String(r.claims.commit).slice(0, 7)}, {r.claims.runner} runner.</p>{r.note && <p className="small">{r.note}</p>}{(r.warnings ?? []).filter((w: string) => w !== r.note).map((w: string) => <p key={w} className="small">⚠ {w}</p>)}<div className="links">{r.cpu > 0 && <span className="code">{(r.cpu / 1e6).toFixed(1)}M instructions</span>}{r.rekor_index && <a className="tx" href={`https://search.sigstore.dev/?logIndex=${r.rekor_index}`} target="_blank" rel="noreferrer">Rekor {r.rekor_index} ↗</a>}</div></>
             : <><b>Refused</b><p>{r.why}</p><span className="code">{r.asset} · {r.error}</span></>}
         </div>
       )}
@@ -259,7 +259,7 @@ function Check() {
             : r.kind === 'fleet-member' ? <><b>Demo fleet member</b><p>Runs the fleet's shared code: {r.attestation.repo} {r.attestation.release}, built by GitHub Actions.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
             : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs {r.kind === 'external-ref' ? "another contract's shared code (CAP-85)" : 'a built-in executable'}.</p></>
             : r.attestation ? <><b>Built by GitHub Actions</b><p>{r.attestation.repo}, release {r.attestation.release}. It could sit behind a Provenance Lock today.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
-            : <><b>No public attestation found</b><p>We know {r.indexSize} attested Soroban builds; this wasm is not one of them.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
+            : <><b>Not in our index of attested builds</b><p>This looks the wasm up in the {r.indexSize} attested Soroban builds our census found on GitHub (plus the demo's releases). It is a lookup, not an on-chain check: a build outside the index may still be attested. To run the real on-chain check on any release, use "Verify any release" above.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
         </div>
       )}
     </form>
@@ -379,7 +379,7 @@ export function App() {
         <h2>The real way in</h2>
         <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof, the guardian approves it on-chain, and after {s?.upgradeDelay ?? 2} ledgers one transaction switches all {s?.members.length ?? 200} contracts in one transaction.</p>
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
-          {busy === 'release' ? 'Installing…' : s?.next ? `Install ${s.next}` : 'All releases installed'}
+          {busy === 'release' ? 'Staging, guardian approval, 2-ledger wait, switch… (about 30-45 s)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
         {s?.resetting && <p className="sub small">Every demo release is installed. A fresh fleet of {s.members.length} contracts on v1.0.0 is being deployed (about two minutes).</p>}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}

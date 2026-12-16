@@ -298,12 +298,29 @@ export function demo(net, admin, guardian, st, data) {
       }
       const claims = scValToNative(sim.result.retval);
       const ref = String(claims?.git_ref ?? '');
-      const lockable = /^refs\/tags\/v\d+\.\d+\.\d+$/.test(ref);
+      const tagOk = /^refs\/tags\/v\d+\.\d+\.\d+$/.test(ref);
+      // The guardian's rule, as a read-only hint: is the commit on the default branch?
+      let onMain = null;
+      try {
+        if (snap?.repo === r && snapByTag.get(tag)) onMain = snapByTag.get(tag).on_main !== false;
+        else {
+          const slow = new Promise((_, rej) => setTimeout(() => rej(new Error('slow')), 8000));
+          const meta = /** @type {any} */ (await Promise.race([gh(`/repos/${r}`), slow]));
+          const cmp = meta ? /** @type {any} */ (await Promise.race([gh(`/repos/${r}/compare/${meta.default_branch}...${claims?.commit}`), slow])) : null;
+          onMain = cmp ? cmp.status === 'identical' || cmp.status === 'behind' : null;
+        }
+      } catch { onMain = null; }
+      const hosted = String(claims?.runner ?? '') === 'github-hosted';
+      const lockable = tagOk && onMain !== false;
+      const warnings = [
+        ...(onMain === false ? [`Commit ${String(claims?.commit ?? '').slice(0, 7)} is not on the default branch: the guardian would veto this release, so it never runs.`] : []),
+        ...(!hosted ? ['Built on a self-hosted runner: a policy that pins github-hosted runners refuses it.'] : []),
+      ];
       return {
         repo: r, tag, asset: a.name, wasm: sha, ok: true, claims, cpu,
         rekor_index: packed.log_index?.toString() ?? null, rekor_tree_leaf: packed.leaf_index?.toString() ?? null,
-        lockable,
-        note: lockable ? `Built from release tag ${ref.slice(10)}: a lock with the default policy (refs/tags/v + a newer version) accepts this build as it is.`
+        lockable, on_default_branch: onMain, warnings,
+        note: onMain === false ? warnings[0] : tagOk ? `Built from release tag ${ref.slice(10)}: a lock with the default policy (refs/tags/v + a newer version) accepts this build as it is.`
           : `The attestation is real, but it was built from ${ref || 'an unknown ref'}, not a vX.Y.Z release tag: the default lock policy (refs/tags/v + a newer version) would refuse it. Release from a vX.Y.Z tag to use the lock.`,
       };
     },
