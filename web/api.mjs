@@ -215,10 +215,10 @@ async function ownRevive(/** @type {any} */ b) {
 function emit(/** @type {any} */ s, /** @type {any} */ ev) { if (s.waiter) { const w = s.waiter; s.waiter = null; w(ev); } else s.queue.push(ev); }
 function nextEvent(/** @type {any} */ s) { if (s.queue.length) return Promise.resolve(s.queue.shift()); return within(new Promise((r) => (s.waiter = r)), 170000, 'The transaction'); }
 const remoteSigner = (/** @type {any} */ s) => ({
-  sign: (/** @type {Buffer} */ payload) => new Promise((res, rej) => {
+  sign: (/** @type {Buffer} */ payload, /** @type {string} */ what) => new Promise((res, rej) => {
     const t = setTimeout(() => { s.pending = null; rej(new Error('No signature from the browser within 120 s.')); }, 120000);
     s.pending = { payload: Buffer.from(payload).toString('hex'), res: (/** @type {Buffer} */ b) => { clearTimeout(t); res(b); } };
-    emit(s, { need_signature: s.pending.payload });
+    emit(s, { need_signature: s.pending.payload, what: what ?? 'a contract call' });
   }),
 });
 async function ownNew(/** @type {string} */ pubHex, /** @type {string} */ ip) {

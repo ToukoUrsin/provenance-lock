@@ -221,6 +221,7 @@ function OwnLock({ s }: { s: State | null }) {
   const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<any>(null);
   const [signed, setSigned] = useState(0);
+  const [signing, setSigning] = useState<string[]>([]);
   const [info, setInfo] = useState<{ version: string | null; fee: number | null } | null>(null);
   const refresh = async (id: string) => { try { const r = await fetch('/api/own/state?id=' + id); if (r.ok) setInfo(await r.json()); } catch { /* ignore */ } };
   const create = async () => {
@@ -243,7 +244,9 @@ function OwnLock({ s }: { s: State | null }) {
     try {
       let r = await postJson('/api/own/act', { id: sess.id, kind, account: sess.account, contract: sess.contract });
       let n = 0;
+      setSigning([]);
       while (r.need_signature) {
+        setSigning((x) => [...x, r.what ?? 'a contract call']);
         const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' } as any, keyRef.current.privateKey, unhex(r.need_signature)));
         setSigned(++n);
         r = await postJson('/api/own/sign', { id: sess.id, signature: hex(sig) });
@@ -284,6 +287,7 @@ function OwnLock({ s }: { s: State | null }) {
           </div>
         </>
       )}
+      {signing.length > 0 && <p className="sub small">Your browser signed: {signing.map((w, i) => <span key={i} className="code">{w.replace(/^(C\w{4})\w+(\w{4})/, '$1…$2')} </span>)}</p>}
       {err && <div className="result bad"><b>Could not run</b><p>{err}</p></div>}
       {res && <LegacyResult s={s} r={res} />}
     </section>

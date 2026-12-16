@@ -22,13 +22,14 @@ const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
 
 /** Sets the account's signature (its owner's ed25519 key over the auth payload) on entries that name it. */
 export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */ entries, /** @type {string} */ account, /** @type {any} */ ownerKp) {
+  const what = (/** @type {any} */ e) => { try { const f = e.rootInvocation().function().contractFn(); return `${Address.fromScAddress(f.contractAddress()).toString()}.${f.functionName().toString()}(${f.args().length} args)`; } catch { return 'a contract call'; } };
   const latest = (await net.server.getLatestLedger()).sequence;
   const out = [];
   for (const e of entries) {
     if (e.credentials?.type === 'sorobanCredentialsSourceAccount') { out.push(e); continue; }
     try {
       out.push(await authorizeEntry(e, async (/** @type {any} */ _pre, /** @type {Uint8Array} */ payload) => ({
-        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload)))) })]),
+        signatureScVal: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: sym('signature'), val: xdr.ScVal.scvBytes(Buffer.from(await ownerKp.sign(Buffer.from(payload), what(e)))) })]),
         address: account,
       }), latest + 100, net.passphrase, account));
     } catch (err) {
@@ -147,11 +148,18 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
       const g = await reviewTag(next.tag, `v${cur.join('.')}`);
       if (!g.approve) { const v = await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal())); return { kind: 'legacy-upgrade', ok: false, guardian: g, vetoed: { tx: v.hash } }; }
-      const ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal()));
+      let ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal())).catch(() => null);
+      // Confirm on-chain before asking for the upgrade signature; resubmit once if the approval did not land.
+      for (let k = 0; k < 2; k++) {
+        const sNow = await read(net, st.legacy.account, 'staged', [new Address(target()).toScVal()]).catch(() => null);
+        if (sNow?.approved) break;
+        ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal()));
+      }
+      if (!ap?.ok) { const sNow = await read(net, st.legacy.account, 'staged', [new Address(target()).toScVal()]).catch(() => null); if (!sNow?.approved) return { kind: 'legacy-upgrade', ok: false, error: 'The guardian approval did not land; try again.' }; }
       const readyAt = staged.value?.ready_at ?? 0;
       for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
       const r = await callAsAccount(net, feeKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
-      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, approved_tx: ap.hash, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
+      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, approved_tx: ap?.ok ? ap.hash : null, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
     },
   };
 }
