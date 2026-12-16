@@ -118,6 +118,13 @@ async function legacyState() {
   }
 }
 
+async function vaultBalances() {
+  const v = st.vaults; if (!v) return null;
+  const b = async (/** @type {string} */ id) => { try { return String(await read(net, v.xlm, 'balance', [new Address(id).toScVal()])); } catch { return null; } };
+  const [plain, locked] = await Promise.all([b(v.plain.contract), b(v.locked.contract)]);
+  return { plain, locked };
+}
+
 async function freshState() {
   const [version, current, exes, rels, pending, upgrades] = await Promise.all([
     read(net, st.fleet, 'version'),
@@ -139,6 +146,7 @@ async function freshState() {
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, installed: { tag: `v${v}`, commit: tagRef, workflow: '.github/workflows/release.yml' }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
     pending: pending ? { readyAt: pending.ready_at } : null, queued, upgradeDelay: st.upgrade_delay ?? 0,
+    vaults: st.vaults ? { ...st.vaults, live: await vaultBalances() } : null,
     strict: st.strict ? { verifier: st.strict.verifier, cases: Object.fromEntries(Object.entries(st.strict.cases).map(([k, c]) => [k, /** @type {any} */ (c).error ? null : { repo: /** @type {any} */ (c).repo, fleet: /** @type {any} */ (c).fleet, upgrade: /** @type {any} */ (c).upgrade, older: /** @type {any} */ (c).older, tag_build: /** @type {any} */ (c).tag_build ?? null, sibling: /** @type {any} */ (c).sibling ?? null }])) } : null,
     replay: numbers.replay ?? null,
     reflector: st.reflector ? { oracle: st.reflector.oracle, account: st.reflector.account, txs: st.reflector.txs, backdoor: st.reflector.backdoor?.tx, sibling: st.reflector.sibling?.tx, staged: st.reflector.staged?.tx, upgrade: st.reflector.upgrade?.tx, before: st.reflector.version_before, after: st.reflector.version_after } : null,

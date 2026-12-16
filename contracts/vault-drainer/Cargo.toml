@@ -1,0 +1,14 @@
+[package]
+name = "vault-drainer"
+description = "The thief's build for the two-vault demo: lock-demo-vault's code plus withdraw_all, which sends the vault's whole token balance to anyone. Built on a laptop, never attested."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }

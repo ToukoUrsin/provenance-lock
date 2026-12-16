@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/lock-core", "crates/provenance-lock", "contracts/verifier", "contracts/fleet", "contracts/locked-counter", "contracts/test-member", "contracts/demo-backdoor", "contracts/provenance-account"]
+members = ["crates/lock-core", "crates/provenance-lock", "contracts/verifier", "contracts/fleet", "contracts/locked-counter", "contracts/test-member", "contracts/demo-backdoor", "contracts/provenance-account", "contracts/vault-drainer"]
 
 [workspace.package]
 version = "0.1.0"

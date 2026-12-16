@@ -232,6 +232,22 @@ function Strict({ s }: { s: State | null }) {
   );
 }
 
+function TwoVaults({ s }: { s: State | null }) {
+  const v = (s as any)?.vaults; if (!v) return null;
+  const xlm = (x: string | null | undefined) => (x == null ? '…' : (Number(BigInt(x) / 10000000n)).toLocaleString('en-US') + ' XLM');
+  const T = (h: string, l: string) => <a className="tx" href={`${s!.explorer}/tx/${h}`} target="_blank" rel="noreferrer">{l} ↗</a>;
+  return (
+    <section className="panel" id="vaults">
+      <h2>Same stolen key, two vaults</h2>
+      <p className="sub">Both run the same attested release and held 5,000 testnet XLM. One has the key as its admin, the other a Provenance Account owned by the same key. The thief signed the same backdoor upgrade on both.</p>
+      <div className="attacks">
+        <div className="result bad"><b>Plain vault: {xlm(v.live?.plain ?? v.after.plain)}</b><p>The upgrade went through and withdraw_all sent everything to the thief.</p><div className="links">{T(v.plain.upgrade_tx, 'Backdoor installed')}{T(v.plain.drain_tx, 'Drained')}</div></div>
+        <div className="result good"><b>Locked vault: {xlm(v.live?.locked ?? v.after.locked)}</b><p>The account refused to sign the upgrade (#31 NotStaged). The backdoor never got in.</p><div className="links">{T(v.locked.upgrade_tx, 'Upgrade refused')}</div></div>
+      </div>
+    </section>
+  );
+}
+
 function OwnLock({ s }: { s: State | null }) {
   const keyRef = useRef<CryptoKeyPair | null>(null);
   const [sess, setSess] = useState<any>(null);
@@ -516,6 +532,7 @@ export function App() {
       </section>
 
       <Legacy s={s} busy={busy} run={run} result={lres} />
+      <TwoVaults s={s} />
       <OwnLock s={s} />
       <Strict s={s} />
 

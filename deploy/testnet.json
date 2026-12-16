@@ -467,5 +467,43 @@
    "verifier": "462eb4a2425ff04c5ea25b5f64b1964b8dffca864e943c4093c1db7dbac8de63",
    "fleet": "2e2055effa2bacb28cda3518169ee2ea8a3baa0c0bc89ad9207c04a099e889d9"
   }
+ },
+ "vaults": {
+  "at": "2026-12-16T15:19:31.572Z",
+  "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "amount": "50000000000",
+  "thief": "GB5HPG4SROMHN6LVMIEW7RA2P2J5UWOR6NJJLYYQCRFU2Q2ASQ3VR3FQ",
+  "drainer_wasm": "d25e31aabe6b199aa8adae95e56c2d01408449fbcf9773e7436a030d411c65e4",
+  "vault_wasm": "43a2621cdef3f3b1b81d83f0c0725f0d4937f24d4b122f90a9f9f7630182bfdf",
+  "plain": {
+   "contract": "CD54POZNTYQ463PZQPYBLIMI6VOFVBGONEIV7GT5MOQXTAOYVFNVZGHP",
+   "admin": "GBBW4YSYWD7ZELRB6XUPSDU3MX2RZCNVTA5PZLN54A6PSXX5FXD2MESU",
+   "fund_tx": "a65bc17f142ed7c8810e554b728f738ee67bb91c0b134959ebf544d11ad46b14",
+   "upgrade_tx": "8182f7ed727cb125bb9dca85d1a924b8ba170468f7f052a6d5e77d3f9af8d700",
+   "upgrade_ok": true,
+   "drain_tx": "3229334c2a60533a79b68f0e6d8593198d64682b1b49b964ae3fe40399c622fc",
+   "drain_ok": true
+  },
+  "locked": {
+   "contract": "CBIEAS76URWTT6CCKBTSUI7PUX2B5NRBC4REVAZOAU7SPA5BUP447SUQ",
+   "admin": "CAG6SYMBO5B7CMZYQYWIQJVH44NLMLZHGHUZBIL6AFJSKABSRAFR3PQO",
+   "fund_tx": "f4753b8d339d36ff2fd9e43df31273f10ce93d777d46e609d8a00b90e16840b9",
+   "upgrade_tx": "a86a67245c66b1ac6824bbc30f3448d2546f74b65468a125ac339cc5300a3af0",
+   "upgrade_ok": false,
+   "upgrade_code": 31,
+   "drain_tx": null,
+   "drain_ok": false,
+   "drain_error": "Error: simulation failed: HostError: Error(WasmVm, MissingValue)"
+  },
+  "before": {
+   "plain": "50000000000",
+   "locked": "50000000000",
+   "thief": "100000000000"
+  },
+  "after": {
+   "plain": "0",
+   "locked": "50000000000",
+   "thief": "150000000000"
+  }
  }
 }

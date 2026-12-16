@@ -16,6 +16,16 @@ Keys get stolen. On Stellar, whoever holds a contract's admin key can call `upda
 
 Radiant had a multisig. Its developers' devices "were used to sign fraudulent transactions during a routine multi-signature emissions adjustment process", and the malware "deceived the Safe{Wallet} verification", showing legitimate transactions while the malicious ones were signed ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/)). A multisig counts signatures; it cannot tell what code it is approving. With that control the attacker granted the pool provider to a malicious contract, which "was then used to upgrade the pool contracts to a malicious version" ([Halborn](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024)). That step is what the attestation check refuses on its own: the malicious version was never built by GitHub Actions from Radiant's repository, so no number of valid signatures could install it, and a Provenance Account never signs a hand-over of the admin role. Provenance Lock checks the code itself: the contract refuses any wasm that GitHub did not build from your repository's release, however many keys sign. A guardian still helps against a genuine release pushed from a hacked laptop, so the lock uses one (on-chain approval), but even a fooled or stolen guardian key can only approve builds that already passed the attestation check.
 
+## Same stolen key, two vaults
+
+[scripts/two-vaults.mjs](scripts/two-vaults.mjs) deploys lock-demo-vault's real attested release v2.0.0 twice on testnet and puts **5,000 testnet XLM** in each. The plain vault [CD54POZN…](https://stellar.expert/explorer/testnet/contract/CD54POZNTYQ463PZQPYBLIMI6VOFVBGONEIV7GT5MOQXTAOYVFNVZGHP) has the owner's key as admin, as most Soroban contracts do today; the locked vault [CBIEAS76…](https://stellar.expert/explorer/testnet/contract/CBIEAS76URWTT6CCKBTSUI7PUX2B5NRBC4REVAZOAU7SPA5BUP447SUQ) has a Provenance Account owned by **the same key**. The thief holds that key and a laptop build with one extra function, `withdraw_all` ([contracts/vault-drainer](contracts/vault-drainer/src/lib.rs)):
+
+| | plain vault | locked vault |
+|---|---|---|
+| `upgrade(laptop build)` signed with the stolen key | succeeded [8182f7ed…](https://stellar.expert/explorer/testnet/tx/8182f7ed727cb125bb9dca85d1a924b8ba170468f7f052a6d5e77d3f9af8d700) | refused, `#31` NotStaged [a86a6724…](https://stellar.expert/explorer/testnet/tx/a86a67245c66b1ac6824bbc30f3448d2546f74b65468a125ac339cc5300a3af0) |
+| `withdraw_all` | 5,000 XLM sent to the thief [3229334c…](https://stellar.expert/explorer/testnet/tx/3229334c2a60533a79b68f0e6d8593198d64682b1b49b964ae3fe40399c622fc) | the function does not exist |
+| balance after | **0** | **5,000 XLM** |
+
 ## Measured
 
 From [numbers.json](numbers.json) (`make measure`, measured 2026-12-14):
