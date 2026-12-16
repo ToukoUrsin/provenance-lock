@@ -457,7 +457,7 @@ export function App() {
         <div className="attacks">
           {ATTACKS.map((a) => (
             <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
-              <b>{busy === a.kind ? 'Sending…' : a.title}</b>
+              <b>{busy === a.kind ? ((s as any)?.queued > 1 ? `Waiting behind ${(s as any).queued - 1} other visitor action(s)…` : 'Sending…') : a.title}</b>
               <span>{a.detail(s)}</span>
             </button>
           ))}

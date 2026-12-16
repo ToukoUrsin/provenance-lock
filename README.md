@@ -33,7 +33,7 @@ The baseline today is an admin-key-only upgrade: it accepts every one of those s
 
 ## Try it (the live demo)
 
-The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CDVOK3XORBEQDPM4CA7EGZDNJ3BHOMPHOZ5FTFWMHF2BSMPYEGCKH6PN), [verifier](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The server holds the fleet's admin key and signs whatever you pick:
+The demo fleet on testnet: [fleet contract](https://stellar.expert/explorer/testnet/contract/CDVOK3XORBEQDPM4CA7EGZDNJ3BHOMPHOZ5FTFWMHF2BSMPYEGCKH6PN), [verifier](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH), 200 member contracts (ids in [deploy/testnet.json](deploy/testnet.json)). The demo has a fixed list of attested releases; when visitors have installed them all, the server deploys a fresh fleet on v1.0.0 (earlier fleets: [deploy/history](deploy/history)). All visitors share this fleet and one admin key, so actions run one after another. The server holds the fleet's admin key and signs whatever you pick:
 
 | Button | What it sends | Result (example transaction) |
 |---|---|---|

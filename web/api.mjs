@@ -138,7 +138,7 @@ async function freshState() {
     demoRepo: st.demo_repo, policy: { repoId: st.policy.repoId, refPrefix: st.policy.refPrefix, workflowPrefix: st.policy.workflowPrefix }, delayLedgers: st.delay_ledgers,
     version: v, current: Buffer.from(current).toString('hex'), members: st.members, pointing: exes.externalRef, upgrades,
     sample: { id: sample, version: sampleVersion }, installed: { tag: `v${v}`, commit: tagRef, workflow: '.github/workflows/release.yml' }, releases: rels.map((/** @type {any} */ r) => r.tag), next: next?.tag ?? null,
-    pending: pending ? { readyAt: pending.ready_at } : null, upgradeDelay: st.upgrade_delay ?? 0,
+    pending: pending ? { readyAt: pending.ready_at } : null, queued, upgradeDelay: st.upgrade_delay ?? 0,
     reflector: st.reflector ? { oracle: st.reflector.oracle, account: st.reflector.account, txs: st.reflector.txs, backdoor: st.reflector.backdoor?.tx, staged: st.reflector.staged?.tx, upgrade: st.reflector.upgrade?.tx, before: st.reflector.version_before, after: st.reflector.version_after } : null,
     legacy: st.legacy ? { contract: st.legacy.contract, account: st.legacy.account, delay: st.legacy.delay, allowed: st.legacy.allowed_fns, ...(await legacyState()) } : null, foreign: foreign ? { repo: foreign.repo, release: foreign.release } : null,
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
@@ -305,7 +305,7 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
       // The shared fleet keeps its address: when every demo release is installed it stays on the last
       // one, and visitors ship releases on their own contract ("Lock your own contract").
-      if (kind === 'release' && result.done) result.message = `${result.message} Ship releases yourself below: "Lock your own contract".`;
+      if (kind === 'release' && result.done) { result.message = `${result.message} A fresh fleet on v1.0.0 is being deployed (about two minutes); meanwhile ship releases on your own contract below.`; resetWhenDone(); }
       log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);
