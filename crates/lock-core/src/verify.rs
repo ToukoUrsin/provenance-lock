@@ -8,7 +8,8 @@ pub struct Policy<'a> {
     pub issuer: &'a [u8],
     /// GitHub's numeric repository id as text (stable across renames and transfers).
     pub repo_id: &'a [u8],
-    /// Allowed source refs, for example `refs/tags/v`.
+    /// Allowed source refs. A tag prefix such as `refs/tags/v` (release tags), or a branch
+    /// `refs/heads/main`, which must then match exactly: only code on that (protected) branch.
     pub ref_prefix: &'a [u8],
     /// Allowed build signer URIs, for example
     /// `https://github.com/OWNER/REPO/.github/workflows/release.yml@`.
@@ -51,8 +52,12 @@ pub struct Claims {
     pub workflow: Vec<u8>,
     pub commit: Vec<u8>,
     pub runner: Vec<u8>,
-    /// From `refs/tags/vMAJOR.MINOR.PATCH`; None for any other ref.
+    /// From `refs/tags/vMAJOR.MINOR.PATCH`. For a branch build, the time Fulcio issued the
+    /// certificate (from the verified CT timestamp, UTC) as `0.YYYYMMDD.HHMMSS`, so later builds of
+    /// the branch compare as newer. None for any other ref.
     pub version: Option<(u32, u32, u32)>,
+    /// When Fulcio issued the certificate (ms since 1970), from the CT log's signed timestamp.
+    pub issued_at_ms: u64,
     pub leaf_index: u64,
     pub tree_size: u64,
 }
@@ -60,6 +65,25 @@ pub struct Claims {
 pub const IN_TOTO_TYPE: &[u8] = b"application/vnd.in-toto+json";
 pub const STATEMENT_V1: &[u8] = b"https://in-toto.io/Statement/v1";
 pub const SLSA_V1: &[u8] = b"https://slsa.dev/provenance/v1";
+
+/// A branch build's order: (0, YYYYMMDD, HHMMSS) of the certificate's CT timestamp, UTC.
+pub fn build_time_version(ms: u64) -> (u32, u32, u32) {
+    let secs = ms / 1000;
+    let days = (secs / 86400) as i64;
+    let sod = (secs % 86400) as u32;
+    // civil_from_days (Howard Hinnant), days since 1970-01-01
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    (0, (y * 10_000 + m * 100 + d) as u32, (sod / 3600) * 10_000 + (sod / 60 % 60) * 100 + sod % 60)
+}
 
 /// `refs/tags/v1.2.3` -> (1, 2, 3). Pre-release or build suffixes are refused.
 pub fn tag_version(r: &[u8]) -> Option<(u32, u32, u32)> {
@@ -199,7 +223,7 @@ fn spki_hash<C: Crypto>(c: &C, key: &[u8; 65]) -> [u8; 32] {
 /// precertificate that chains to an accepted root (RFC 6962 sections 3.1-3.2). We rebuild the
 /// precertificate the log signed (the TBS minus the SCT extension, with the issuer's key hash)
 /// and verify the log's P-256 signature over it.
-fn check_sct<C: Crypto>(c: &C, cert: &[u8], leaf: &der::Leaf, p: &Policy) -> Result<(), Error> {
+fn check_sct<C: Crypto>(c: &C, cert: &[u8], leaf: &der::Leaf, p: &Policy) -> Result<u64, Error> {
     let bad = Error::NotFromFulcio;
     let tbs = der::precert_tbs(cert, leaf).ok_or(bad)?;
     let log_id = spki_hash(c, p.ct_log_key);
@@ -235,7 +259,11 @@ fn check_sct<C: Crypto>(c: &C, cert: &[u8], leaf: &der::Leaf, p: &Policy) -> Res
         m.extend_from_slice(&[(ext_len >> 8) as u8, ext_len as u8]);
         m.extend_from_slice(ext);
         if c.p256_verify(p.ct_log_key, &m, &rs) {
-            return Ok(());
+            let mut ts = 0u64;
+            for b in &s[33..41] {
+                ts = ts << 8 | *b as u64;
+            }
+            return Ok(ts);
         }
     }
     Err(bad)
@@ -294,14 +322,15 @@ pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) ->
     // 1. Who built it: the Fulcio leaf certificate's GitHub Actions claims against the policy.
     let leaf = der::parse_leaf(b.cert).ok_or(Error::BadCert)?;
     // 1a. ... and it really is a Fulcio certificate (Certificate Transparency proof).
-    check_sct(c, b.cert, &leaf, p)?;
+    let issued_at_ms = check_sct(c, b.cert, &leaf, p)?;
     if leaf.issuer != p.issuer {
         return Err(Error::WrongIssuer);
     }
     if leaf.repo_id != p.repo_id {
         return Err(Error::WrongRepo);
     }
-    if !leaf.git_ref.starts_with(p.ref_prefix) {
+    let branch_pin = p.ref_prefix.starts_with(b"refs/heads/");
+    if (branch_pin && leaf.git_ref != p.ref_prefix) || !leaf.git_ref.starts_with(p.ref_prefix) {
         return Err(Error::WrongRef);
     }
     if !p.workflow_prefix.is_empty() && !leaf.workflow.starts_with(p.workflow_prefix) {
@@ -330,7 +359,7 @@ pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) ->
     }
     // 6. ... and the checkpoint is signed by the pinned Rekor key.
     check_checkpoint(c, b, p.rekor_key)?;
-    let version = tag_version(&leaf.git_ref);
+    let version = tag_version(&leaf.git_ref).or_else(|| if leaf.git_ref.starts_with(b"refs/heads/") { Some(build_time_version(issued_at_ms)) } else { None });
     Ok(Claims {
         repo_id: leaf.repo_id,
         repo_uri: leaf.repo_uri,
@@ -341,6 +370,7 @@ pub fn verify<C: Crypto>(c: &C, p: &Policy, wasm_hash: &[u8; 32], b: &Bundle) ->
         version,
         leaf_index: b.leaf_index,
         tree_size: b.tree_size,
+        issued_at_ms,
     })
 }
 
@@ -356,6 +386,14 @@ mod tests {
         assert_eq!(tag_version(b"refs/tags/v01.2.3"), None);
         assert_eq!(tag_version(b"refs/heads/main"), None);
         assert_eq!(tag_version(b"refs/tags/v1.2.3.4"), None);
+    }
+    #[test]
+    fn build_times() {
+        // 2026-12-16T11:54:30Z
+        assert_eq!(build_time_version(1_797_422_070_000), (0, 20261216, 115430));
+        assert_eq!(build_time_version(0), (0, 19700101, 0));
+        assert_eq!(build_time_version(951_782_400_000), (0, 20000229, 0));
+        assert!(build_time_version(1_797_422_071_000) > build_time_version(1_797_422_070_000));
     }
     #[test]
     fn pae_format() {

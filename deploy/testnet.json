@@ -298,5 +298,167 @@
    "ok": true
   },
   "version_after": 7
+ },
+ "strict": {
+  "deployed_at": "2026-12-16T12:03:22.319Z",
+  "cases": {
+   "redstone": {
+    "repo": "redstone-finance/redstone-public-contracts",
+    "policy": {
+     "repoId": "1062505968",
+     "refPrefix": "refs/heads/main",
+     "workflowPrefix": "https://github.com/stellar-expert/soroban-build-workflow/.github/workflows/release.yml@",
+     "runnerEnv": "github-hosted",
+     "subjectName": "redstone-adapter_v1.0.0.wasm"
+    },
+    "fleet": "CC42N567KMJQDN6H3KTHK2DPXZ7S3V557RBLNKUHSJ5AO4FASZXUVE4S",
+    "members": [
+     "CBL66CZ3VVLEMHCNOQ3FAV4XDCZBM57GKNPMM7X7H6NKOKW2OHG73NQ4",
+     "CALPGFZWAOKUP6ZLZVMZGXHVYB3RBU5R5ZWEBZUY75KNZ62YPAEX5KF5",
+     "CCEDLVYMLKNNZRNKWEXSYSQESY2VKQO73UGDJZAUT7SPV7IVBO6K6STE"
+    ],
+    "deploy_tx": "d72da3957b05dcd1262a7127d9b52d6a6ca36a55fe92db4a63f6c29a5ec062e1",
+    "members_tx": "708bfb9a6e7ba028e90947feab90a39e178e48149c81606863b700a9cf215bae",
+    "main_builds": [
+     {
+      "wasm": "41bcf82b614b6c52747619648b6d71545f27eba6590ed12c61f1d07273e20160",
+      "commit": "9ba996c68b51e40eeb550376fe332b6620a680f6",
+      "version": "0.20250923.163527",
+      "release": "stellar_9ba996c68b51e40eeb550376fe332b6620a680f6_packages_stellar_connector_deployments_stellarMultiFeed_redstone-adapter_pkg1.0.0_cli22.8.1"
+     },
+     {
+      "wasm": "be1d0121daae739d0c609358a480e11c9cb212294c7a2783197a4a55873e7e6e",
+      "commit": "fb2352f7055cddd4fb3c0d7f76eeab700a067ff2",
+      "version": "0.20251002.104049",
+      "release": "stellar_fb2352f7055cddd4fb3c0d7f76eeab700a067ff2_packages_stellar_connector_deployments_stellarMultiFeed_redstone-adapter_pkg1.0.0_cli22.8.1"
+     },
+     {
+      "wasm": "9f77e8f327b59abb78fa9f8e42f81260d7077b247b7f7c748484f06409f933b1",
+      "commit": "eaab0a1e32310f98f311e95e0fda547c21b8e79e",
+      "version": "0.20251015.141110",
+      "release": "stellar_eaab0a1e32310f98f311e95e0fda547c21b8e79e_packages_stellar_connector_deployments_stellarMultiFeed_redstone-adapter_pkg1.0.0_cli22.8.1"
+     },
+     {
+      "wasm": "0fed8de986bc052d26eedb88e0f32760c7276a0a147b0f34ded0179147e4aca7",
+      "commit": "2ab5ed4d902521fa1ae00c23f6d5c7c880b54f56",
+      "version": "0.20251029.110507",
+      "release": "stellar_15133304d0c9eb775ccd3b02ead981280e35e0a6_packages_stellar_connector_deployments_stellarMultiFeed_redstone-adapter_pkg1.0.0_cli22.8.1"
+     },
+     {
+      "wasm": "f0ccdffc29931abed6d77eef359450b183584103a3665be1f080f5f712b1542e",
+      "commit": "07e4984c0e453c4da6f33b0a9e379e9da9b8173a",
+      "version": "0.20260507.131017",
+      "release": "stellar_aaf18c265ae782919b8baef01b45c17849b7d9a6_packages_stellar_connector_deployments_stellarMultiFeed_redstone-adapter_pkg2.0.0_cli22.8.1"
+     }
+    ],
+    "initial": {
+     "wasm": "41bcf82b614b6c52747619648b6d71545f27eba6590ed12c61f1d07273e20160",
+     "version": "0.20250923.163527"
+    },
+    "upgrade": {
+     "tx": "b4b68c16b21a79d14ce6841874d7943560189dc010d78d37b0654f6fb884733c",
+     "ok": true,
+     "to": "0.20260507.131017",
+     "wasm": "f0ccdffc29931abed6d77eef359450b183584103a3665be1f080f5f712b1542e"
+    },
+    "older": {
+     "version": "0.20250923.163527",
+     "ok": false,
+     "tx": "6b7931b7d684b6b94ec7e2b29146424260ba25b39632eada1a56845df4711cab",
+     "status": "FAILED",
+     "error": "Downgrade",
+     "code": 10
+    },
+    "sibling": {
+     "name": "redstone-price-feed_v1.0.0.wasm",
+     "ok": false,
+     "tx": "bd3d0d0953275f5e4abf83515bc69e480711ff4db4e2d990acae4b5746fb6209",
+     "status": "FAILED",
+     "error": "WrongArtifact",
+     "code": 18
+    }
+   },
+   "hello": {
+    "repo": "fnando/stellar-hello",
+    "policy": {
+     "repoId": "927284009",
+     "refPrefix": "refs/heads/main",
+     "workflowPrefix": "https://github.com/fnando/stellar-hello/.github/workflows/release-tag.yml@",
+     "runnerEnv": "github-hosted",
+     "subjectName": "hello.wasm"
+    },
+    "fleet": "CDLBPDZEZNJHHIODJIM55PQJLIAF64KU5DN6ABR77XJWB2MWGYN2C4PR",
+    "members": [
+     "CCUFV2JZZU2A4TRACKHJLVL5O6OJVCQEN32CX5FTAY3MD67TLLXFH66L",
+     "CDJ66TUXKLK26MWRDP6U466CGJCAYKTIKJ5U5YQTRNEG43OP3BVAODIJ",
+     "CCBC3TNJW3AYP3IA7YTPASICBKFUMTCDBMPZJR5HUR3QDFYFQOJHCIY6"
+    ],
+    "deploy_tx": "9d5d6815ccd413e0e172767b5c460082fe9e1818ad6a68c22a7160d6ade0747c",
+    "members_tx": "601bfa47f677eceed07732ff2172548c5c65b71b73bbdd58886a259049d687e3",
+    "main_builds": [
+     {
+      "wasm": "584baab29b4a8d8b9e768cf56a3bd9227a450a8d317b15be4f9ed38f8c2ffc99",
+      "commit": "6ac13740e38d0c5c5af84fceda5eb1d0e211c4e4",
+      "version": "0.20250312.193216",
+      "release": "v0.0.6"
+     },
+     {
+      "wasm": "03822390d631d7a8ae25004a7cd3788be804b415f6c297d7275c94e43225f0e4",
+      "commit": "495958a048b5ec1729e57c835c47e6c745ad4fae",
+      "version": "0.20250502.170130",
+      "release": "v0.0.18"
+     },
+     {
+      "wasm": "76b51a0e99d6c876831eb2b55d47f067ce94da1848a421cfb30465605cb3bf38",
+      "commit": "171436206ff9746cd09549501cf535c7c18acd08",
+      "version": "0.20260416.10224",
+      "release": "v0.0.20"
+     },
+     {
+      "wasm": "946dadef74094dc3bf73cc4fc947a53d4dbc446b822ab63d421f03bfe7b09385",
+      "commit": "171436206ff9746cd09549501cf535c7c18acd08",
+      "version": "0.20260416.161335",
+      "release": "v0.0.21"
+     },
+     {
+      "wasm": "b007c477c65e03db4bd42f36afad8e0b4fd69ae34f8f314b36cb400bad15f86e",
+      "commit": "a122fbab4115a5fb2fe59669bd9a88918d147756",
+      "version": "0.20260924.165502",
+      "release": "v0.0.22"
+     }
+    ],
+    "initial": {
+     "wasm": "584baab29b4a8d8b9e768cf56a3bd9227a450a8d317b15be4f9ed38f8c2ffc99",
+     "version": "0.20250312.193216"
+    },
+    "upgrade": {
+     "tx": "48505cec004287ec78e8dd282b8919615a48a0dc21fe2cee141e1e3af6423199",
+     "ok": true,
+     "to": "0.20260924.165502",
+     "wasm": "b007c477c65e03db4bd42f36afad8e0b4fd69ae34f8f314b36cb400bad15f86e"
+    },
+    "older": {
+     "version": "0.20250312.193216",
+     "ok": false,
+     "tx": "df2c327196023f2240b28d784bfb83c085ffb5e1202297f2e9fe81d8110848d3",
+     "status": "FAILED",
+     "error": "Downgrade",
+     "code": 10
+    },
+    "tag_build": {
+     "ref": "refs/tags/v0.0.16",
+     "ok": false,
+     "tx": "710a3191a0bb8b4117820781d19a700f95e74fcbe0d3273c4ab1ceefdc912c63",
+     "status": "FAILED",
+     "error": "WrongRef",
+     "code": 4
+    }
+   }
+  },
+  "verifier": "CCFZ7X7FH7C2KA4LKEGAMVDYJ4FMVUYFNAX7T4SV4HXQ7RQUBFBVZK3Z",
+  "wasm": {
+   "verifier": "462eb4a2425ff04c5ea25b5f64b1964b8dffca864e943c4093c1db7dbac8de63",
+   "fleet": "2e2055effa2bacb28cda3518169ee2ea8a3baa0c0bc89ad9207c04a099e889d9"
+  }
  }
 }

@@ -268,3 +268,41 @@ fn clone(c: &Case) -> Case {
         checkpoint: c.checkpoint.clone(),
     }
 }
+
+/// A branch pin (`refs/heads/main`) matches exactly, and branch builds are ordered by the time the
+/// CT log saw the certificate. Checked on every real branch build in the fixtures.
+#[test]
+fn branch_pin_is_exact_and_ordered_by_ct_time() {
+    let (cases, key) = load();
+    let (mut branch, mut exact_ok, mut prefix_refused, mut tags_refused) = (0, 0, 0, 0);
+    for c in &cases {
+        let leaf = lock_core::der::parse_leaf(&c.cert).unwrap();
+        let mut p = policy(c.repo_id.as_bytes(), &key);
+        if leaf.git_ref.starts_with(b"refs/heads/") {
+            branch += 1;
+            p.ref_prefix = &leaf.git_ref;
+            if let Ok(cl) = verify(&Rc, &p, &c.wasm, &c.bundle()) {
+                let (maj, date, time) = cl.version.unwrap();
+                assert_eq!(maj, 0);
+                assert!(date >= 20220101 && date <= 20271231 && time < 240000, "{date} {time}");
+                assert_eq!(lock_core::verify::build_time_version(cl.issued_at_ms), (0, date, time));
+                exact_ok += 1;
+            }
+            let short = &leaf.git_ref[..leaf.git_ref.len() - 1];
+            p.ref_prefix = short;
+            if verify(&Rc, &p, &c.wasm, &c.bundle()) == Err(Error::WrongRef) {
+                prefix_refused += 1;
+            }
+        } else {
+            p.ref_prefix = b"refs/heads/main";
+            if verify(&Rc, &p, &c.wasm, &c.bundle()) == Err(Error::WrongRef) {
+                tags_refused += 1;
+            }
+        }
+    }
+    eprintln!("BRANCH_PIN branch={branch} exact_ok={exact_ok} prefix_refused={prefix_refused} non_branch_refused={tags_refused} total={}", cases.len());
+    assert!(branch > 0);
+    assert_eq!(exact_ok, branch);
+    assert_eq!(prefix_refused, branch);
+    assert_eq!(tags_refused, cases.len() - branch);
+}

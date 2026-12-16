@@ -157,7 +157,7 @@ export const WHY = {
  * The admin calls upgrade(wasm, bundle). Simulated first (to read the refusal), then submitted
  * with the admin's source-account authorization and fixed resources, so it lands as a failed tx.
  */
-async function attempt(/** @type {any} */ net, /** @type {any} */ admin, /** @type {any} */ st, /** @type {string} */ wasmHex, /** @type {any} */ packed) {
+export async function attempt(/** @type {any} */ net, /** @type {any} */ admin, /** @type {any} */ st, /** @type {string} */ wasmHex, /** @type {any} */ packed) {
   const op = upgradeOp(st.fleet, wasmHex, packed);
   const sim = await simulate(net, admin, op);
   const code = contractErrorCode(/** @type {any} */ (sim).error ?? '');
