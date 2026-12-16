@@ -99,6 +99,7 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
   const version = async () => String(await read(net, target(), 'version'));
   const why = (/** @type {any} */ r) => {
     const name = r.code ? /** @type {any} */ (ACCOUNT_ERRORS)[r.code] ?? null : null;
+    if (!name && !r.ok && /Error\(Auth, InvalidAction\)|Crypto/.test(String(r.simError ?? ''))) return { ...r, error: 'BadSignature', why: 'The signature does not match the account owner key, so the account refused to sign.' };
     return { ...r, error: name, why: name ? /** @type {any} */ (ACCOUNT_WHY)[name] : r.simError };
   };
   return {
@@ -113,7 +114,7 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       let fee = 10 + Math.floor(Math.random() * 40);
       if (fee === now) fee = now >= 49 ? 10 : now + 1;
       const r = await callAsAccount(net, feeKp, ownerKp, st, 'set_fee', [nativeToScVal(fee, { type: 'u32' })]);
-      return { kind: 'legacy-fee', fee, ...r };
+      return { kind: 'legacy-fee', ...(r.ok ? { fee } : { error: r.code ? undefined : 'BadSignature', why: 'The signature does not match the account owner key, so the account refused.' }), ...r };
     },
     /** A hacked laptop pushes v99.0.0 from an unmerged commit: attested, staged, reviewed, vetoed. */
     async insider() {

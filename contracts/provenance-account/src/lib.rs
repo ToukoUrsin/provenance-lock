@@ -53,6 +53,28 @@ enum Key {
     Pending,
     Staged(Address),
     Version(Address),
+    PendingOwner,
+}
+
+/// A change of owner key waiting for its delay and the guardian's approval.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingOwner {
+    pub owner: BytesN<32>,
+    pub ready_at: u32,
+    pub approved: bool,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct OwnerChanged {
+    pub owner: BytesN<32>,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianChanged {
+    pub guardian: Address,
 }
 
 /// Everything the account enforces, changed only through propose -> delay -> apply.
@@ -267,6 +289,61 @@ impl ProvenanceAccount {
     pub fn rules(env: Env) -> Rules {
         rules(&env)
     }
+    /// Starts replacing the owner key (retire a stolen key). Needs the owner's signature, waits
+    /// `rules_delay` ledgers and applies only with the guardian's approval.
+    pub fn propose_owner(env: Env, new_owner: BytesN<32>) -> PendingOwner {
+        env.current_contract_address().require_auth();
+        if env.storage().instance().has(&Key::PendingOwner) {
+            panic_with_error!(&env, AccountError::AlreadyPending);
+        }
+        let p = PendingOwner { owner: new_owner, ready_at: env.ledger().sequence() + rules(&env).rules_delay.max(1), approved: false };
+        env.storage().instance().set(&Key::PendingOwner, &p);
+        bump(&env);
+        p
+    }
+
+    pub fn approve_owner(env: Env) {
+        let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
+        g.require_auth();
+        let mut p: PendingOwner = env.storage().instance().get(&Key::PendingOwner).unwrap_or_else(|| panic_with_error!(&env, AccountError::NothingPending));
+        p.approved = true;
+        env.storage().instance().set(&Key::PendingOwner, &p);
+        bump(&env);
+    }
+
+    pub fn cancel_owner(env: Env) {
+        let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
+        g.require_auth();
+        if !env.storage().instance().has(&Key::PendingOwner) {
+            panic_with_error!(&env, AccountError::NothingPending);
+        }
+        env.storage().instance().remove(&Key::PendingOwner);
+        bump(&env);
+    }
+
+    pub fn apply_owner(env: Env) {
+        let p: PendingOwner = env.storage().instance().get(&Key::PendingOwner).unwrap_or_else(|| panic_with_error!(&env, AccountError::NothingPending));
+        if env.ledger().sequence() < p.ready_at {
+            panic_with_error!(&env, AccountError::TooEarly);
+        }
+        if !p.approved {
+            panic_with_error!(&env, AccountError::NotApproved);
+        }
+        env.storage().instance().set(&Key::Owner, &p.owner);
+        env.storage().instance().remove(&Key::PendingOwner);
+        OwnerChanged { owner: p.owner }.publish(&env);
+        bump(&env);
+    }
+
+    /// The guardian hands its role to a new address.
+    pub fn set_guardian(env: Env, new_guardian: Address) {
+        let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
+        g.require_auth();
+        env.storage().instance().set(&Key::Guardian, &new_guardian);
+        GuardianChanged { guardian: new_guardian }.publish(&env);
+        bump(&env);
+    }
+
     pub fn owner(env: Env) -> BytesN<32> {
         env.storage().instance().get(&Key::Owner).unwrap()
     }
@@ -280,7 +357,7 @@ pub struct OwnerSignature {
 }
 
 /// The account's own functions the owner may authorize (each is staged or timelocked).
-const SELF_FNS: [&str; 2] = ["stage_upgrade", "propose_rules"];
+const SELF_FNS: [&str; 3] = ["stage_upgrade", "propose_rules", "propose_owner"];
 
 #[contractimpl]
 impl CustomAccountInterface for ProvenanceAccount {

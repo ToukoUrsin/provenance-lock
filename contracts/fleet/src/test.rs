@@ -238,3 +238,21 @@ fn with_an_upgrade_delay_a_genuine_release_waits_and_runs_only_with_the_guardian
     assert_eq!(f.current(), w2);
     assert_eq!(f.version(), Version { major: 1, minor: 1, patch: 0 });
 }
+
+#[test]
+fn a_stolen_admin_key_is_retired_only_with_delay_and_guardian_approval() {
+    let t = setup();
+    let new_admin = Address::generate(&t.env);
+    let p = t.fleet.propose_admin(&new_admin);
+    assert_eq!(p.ready_at, t.env.ledger().sequence() + 100);
+    assert_eq!(t.fleet.try_propose_admin(&new_admin).err().unwrap().unwrap(), LockError::AlreadyPending.into());
+    assert_eq!(t.fleet.try_apply_admin().err().unwrap().unwrap(), LockError::TooEarly.into());
+    t.env.ledger().with_mut(|l| l.sequence_number += 100);
+    assert_eq!(t.fleet.try_apply_admin().err().unwrap().unwrap(), LockError::NotApproved.into());
+    t.fleet.approve_admin();
+    t.fleet.apply_admin();
+    assert_eq!(t.fleet.admin(), new_admin);
+    let g2 = Address::generate(&t.env);
+    t.fleet.set_guardian(&g2);
+    assert_eq!(t.fleet.guardian(), g2);
+}

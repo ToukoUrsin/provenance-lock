@@ -8,7 +8,7 @@ import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
-import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot } from '../packages/cli/src/demo.mjs';
+import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot, knownReleases } from '../packages/cli/src/demo.mjs';
 import { review } from '../packages/cli/src/guardian.mjs';
 import { legacyDemo, rulesScVal } from '../packages/cli/src/account.mjs';
 import { deploy, friendbot } from '../packages/cli/src/soroban.mjs';
@@ -200,6 +200,18 @@ let ownHour = { at: Date.now(), n: 0 };
 const OWN_V2 = () => (demoSnapshot?.releases ?? []).find((/** @type {any} */ r) => r.tag === 'v2.0.0')?.sha256;
 const OWN_FNS = { 'own-backdoor': 'backdoor', 'own-handover': 'handover', 'own-fee': 'fee', 'own-upgrade': 'upgrade', 'own-insider': 'insider' };
 function ownSession(/** @type {string} */ id) { const s = own.get(id); if (!s) throw Object.assign(new Error('Unknown or expired session. Create a new key and contract.'), { status: 404 }); return s; }
+/** After a server restart the browser still knows its account and vault: rebuild the session with a new fee account (the owner key stays in the browser, so nothing else is needed). */
+async function ownRevive(/** @type {any} */ b) {
+  const id = String(b.id ?? '');
+  if (own.has(id)) return own.get(id);
+  const ok = (/** @type {any} */ x) => typeof x === 'string' && /^C[A-Z2-7]{55}$/.test(x);
+  if (!ok(b.account) || !ok(b.contract)) return ownSession(id);
+  const feeKp = Keypair.random();
+  await friendbot(net, feeKp.publicKey());
+  const s = { id, st: { ...st, legacy: { account: b.account, contract: b.contract, delay: 2 } }, feeKp, queue: [], waiter: null, pending: null, busy: false, at: Date.now() };
+  own.set(id, s);
+  return s;
+}
 function emit(/** @type {any} */ s, /** @type {any} */ ev) { if (s.waiter) { const w = s.waiter; s.waiter = null; w(ev); } else s.queue.push(ev); }
 function nextEvent(/** @type {any} */ s) { if (s.queue.length) return Promise.resolve(s.queue.shift()); return within(new Promise((r) => (s.waiter = r)), 170000, 'The transaction'); }
 const remoteSigner = (/** @type {any} */ s) => ({
@@ -246,6 +258,7 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       if (!live) return send(res, 503, { error: 'Not ready yet, try again in a second.' });
       const r = (url.searchParams.get('repo') ?? '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
       const tag = url.searchParams.get('tag') ?? '';
+      if (r && !tag) { const k = knownReleases(r); return send(res, 400, { error: k.length ? `Give a release tag. Attested releases we know for ${r}: ${k.slice(0, 8).join(', ')}.` : 'Give a release tag too.', releases: k }); }
       if (!r || !tag) return send(res, 400, { error: 'Give a repository (owner/name) and a release tag.' });
       return send(res, 200, await within(live.verifyRelease(r.trim(), tag.trim(), url.searchParams.get('asset') || undefined), 60000, 'Verifying'));
     }
@@ -255,8 +268,9 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       return send(res, 200, await within(ownNew(String(pubkey ?? '').toLowerCase(), String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress)), 90000, 'Deploying your contract'));
     }
     if (url.pathname === '/api/own/act' && req.method === 'POST') {
-      const { id, kind } = await body(req);
-      const s = ownSession(String(id));
+      const b = await body(req);
+      const { kind } = b;
+      const s = await ownRevive(b);
       const fn = typeof kind === 'string' && Object.hasOwn(OWN_FNS, kind) ? OWN_FNS[/** @type {keyof typeof OWN_FNS} */ (kind)] : null;
       if (!fn) return send(res, 400, { error: 'unknown action' });
       if (s.busy) return send(res, 409, { error: 'Your previous action is still running.' });
@@ -289,7 +303,9 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       // time); nobody is turned away because someone else, or a shared IP, is mid-transaction.
       const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
       const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
-      if (kind === 'release' && result.done) resetWhenDone();
+      // The shared fleet keeps its address: when every demo release is installed it stays on the last
+      // one, and visitors ship releases on their own contract ("Lock your own contract").
+      if (kind === 'release' && result.done) result.message = `${result.message} Ship releases yourself below: "Lock your own contract".`;
       log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);

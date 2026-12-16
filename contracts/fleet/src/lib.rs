@@ -105,6 +105,36 @@ enum Key {
     Upgrades,
     UpgradeDelay,
     Staged,
+    PendingAdmin,
+}
+
+/// A change of admin key waiting for its delay and the guardian's approval.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PendingAdmin {
+    pub admin: Address,
+    pub ready_at: u32,
+    pub approved: bool,
+}
+
+/// The admin key is being replaced (for example after it was stolen).
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminProposed {
+    pub admin: Address,
+    pub ready_at: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct AdminChanged {
+    pub admin: Address,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct GuardianChanged {
+    pub guardian: Address,
 }
 
 /// An attested upgrade waiting for its delay.
@@ -337,6 +367,65 @@ impl Fleet {
     pub fn upgrades(env: Env) -> u32 {
         get(&env, Key::Upgrades)
     }
+    /// Starts replacing the admin key (a stolen key can be retired this way). Waits `delay`
+    /// ledgers and applies only with the guardian's approval, like a policy change.
+    pub fn propose_admin(env: Env, new_admin: Address) -> PendingAdmin {
+        get::<Address>(&env, Key::Admin).require_auth();
+        if env.storage().instance().has(&Key::PendingAdmin) {
+            panic_with_error!(&env, LockError::AlreadyPending);
+        }
+        let delay: u32 = get(&env, Key::Delay);
+        let p = PendingAdmin { admin: new_admin, ready_at: env.ledger().sequence() + delay, approved: false };
+        env.storage().instance().set(&Key::PendingAdmin, &p);
+        AdminProposed { admin: p.admin.clone(), ready_at: p.ready_at }.publish(&env);
+        bump(&env);
+        p
+    }
+
+    pub fn approve_admin(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        let mut p: PendingAdmin = env.storage().instance().get(&Key::PendingAdmin).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingPending));
+        p.approved = true;
+        env.storage().instance().set(&Key::PendingAdmin, &p);
+        bump(&env);
+    }
+
+    pub fn cancel_admin(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        if !env.storage().instance().has(&Key::PendingAdmin) {
+            panic_with_error!(&env, LockError::NothingPending);
+        }
+        env.storage().instance().remove(&Key::PendingAdmin);
+        bump(&env);
+    }
+
+    pub fn apply_admin(env: Env) -> Address {
+        let p: PendingAdmin = env.storage().instance().get(&Key::PendingAdmin).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingPending));
+        if env.ledger().sequence() < p.ready_at {
+            panic_with_error!(&env, LockError::TooEarly);
+        }
+        if !p.approved {
+            panic_with_error!(&env, LockError::NotApproved);
+        }
+        env.storage().instance().set(&Key::Admin, &p.admin);
+        env.storage().instance().remove(&Key::PendingAdmin);
+        AdminChanged { admin: p.admin.clone() }.publish(&env);
+        bump(&env);
+        p.admin
+    }
+
+    /// The guardian hands its role to a new address (for example a multisig rotating a signer).
+    pub fn set_guardian(env: Env, new_guardian: Address) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        env.storage().instance().set(&Key::Guardian, &new_guardian);
+        GuardianChanged { guardian: new_guardian }.publish(&env);
+        bump(&env);
+    }
+
+    pub fn pending_admin(env: Env) -> Option<PendingAdmin> {
+        env.storage().instance().get(&Key::PendingAdmin)
+    }
+
     pub fn admin(env: Env) -> Address {
         get(&env, Key::Admin)
     }

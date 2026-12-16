@@ -241,7 +241,7 @@ function OwnLock({ s }: { s: State | null }) {
     if (!sess || !keyRef.current) return;
     setErr(null); setRes(null); setBusy(kind); setSigned(0);
     try {
-      let r = await postJson('/api/own/act', { id: sess.id, kind });
+      let r = await postJson('/api/own/act', { id: sess.id, kind, account: sess.account, contract: sess.contract });
       let n = 0;
       while (r.need_signature) {
         const sig = new Uint8Array(await crypto.subtle.sign({ name: 'Ed25519' } as any, keyRef.current.privateKey, unhex(r.need_signature)));
@@ -467,7 +467,6 @@ export function App() {
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
           {busy === 'release' ? 'Staging, guardian approval, 2-ledger wait, switch… (about 30-45 s)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
-        {s?.resetting && <p className="sub small">Every demo release is installed. A fresh fleet of {s.members.length} contracts on v1.0.0 is being deployed (about two minutes).</p>}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
       </section>
 

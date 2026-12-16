@@ -98,6 +98,19 @@ export async function demoRelease(/** @type {string} */ repo, /** @type {string}
 /** Known public attestations (fixtures/bundles) by repo and release tag, for verify without the API. */
 const FIX = new URL('../../../fixtures/bundles/', import.meta.url);
 const fixByRelease = new Map();
+/** Attested releases in the fixtures for a repository (for hints in the UI). */
+/** Rekor's global log index for a packed bundle that only has its tree leaf: look the entry up by its leaf hash. */
+async function rekorIndex(/** @type {any} */ packed) {
+  const { createHash } = await import('node:crypto');
+  const body = Buffer.from(packed.body);
+  const leaf = createHash('sha256').update(Buffer.concat([Buffer.from([0]), body])).digest('hex');
+  const r = await fetch('https://rekor.sigstore.dev/api/v1/log/entries/' + leaf, { signal: AbortSignal.timeout(5000) });
+  if (!r.ok) return null;
+  const j = await r.json();
+  const v = /** @type {any} */ (Object.values(j)[0]);
+  return v?.logIndex != null ? String(v.logIndex) : null;
+}
+export const knownReleases = (/** @type {string} */ repo) => [...fixByRelease.keys()].filter((k) => k.startsWith(repo + '@')).map((k) => k.slice(repo.length + 1));
 if (existsSync(FIX)) for (const n of readdirSync(FIX)) {
   try { const j = JSON.parse(readFileSync(new URL(n, FIX), 'utf8')); const k = `${j.repo}@${j.release}`; if (!fixByRelease.has(k)) fixByRelease.set(k, j); } catch {}
 }
@@ -214,10 +227,12 @@ export function demo(net, admin, guardian, st, data) {
       if (delay > 0) {
         // Staged: the guardian approves on-chain (without it the upgrade never runs), the (short,
         // demo) delay passes, then anyone can run it.
-        approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade'));
-        const s = await read(net, st.fleet, 'staged');
+        approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade')).catch(() => null);
+        let s = await read(net, st.fleet, 'staged');
+        if (!s?.approved) { approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade')); s = await read(net, st.fleet, 'staged'); }
         await waitForLedger(s.ready_at);
-        exec = await submit(net, admin, call(st.fleet, 'execute_upgrade'));
+        try { exec = await submit(net, admin, call(st.fleet, 'execute_upgrade')); }
+        catch (e) { await waitForLedger(s.ready_at + 1); exec = await submit(net, admin, call(st.fleet, 'execute_upgrade')); }
       }
       return {
         ok: exec ? exec.ok : r.ok, tx: exec ? exec.hash : r.hash, explorer: exec ? exec.explorer : r.explorer, staged_tx: exec ? r.hash : null, approved_tx: approved?.hash ?? null, delay_ledgers: delay,
@@ -264,6 +279,7 @@ export function demo(net, admin, guardian, st, data) {
       const rel = await gh(`/repos/${r}/releases/tags/${encodeURIComponent(tag)}`);
       const hint = () => { const k = [...fixByRelease.keys()].filter((x) => x.startsWith(r + '@')).map((x) => x.slice(r.length + 1)).slice(0, 6); return k.length ? ` Attested releases we know for ${r}: ${k.join(', ')}.` : ''; };
       if (!rel) throw Object.assign(new Error(`No release ${tag} in ${r}.${hint()}`), { status: 404 });
+      const wasms = rel.assets.filter((/** @type {any} */ x) => x.name.endsWith('.wasm')).map((/** @type {any} */ x) => x.name);
       const a = rel.assets.find((/** @type {any} */ x) => (assetName ? x.name === assetName : x.name.endsWith('.wasm')));
       if (!a) throw Object.assign(new Error(`That release has no .wasm asset.${hint()}`), { status: 404 });
       let sha = (a.digest ?? '').replace(/^sha256:/, '');
@@ -279,7 +295,8 @@ export function demo(net, admin, guardian, st, data) {
       } catch {
         return { repo: r, tag, asset: a.name, wasm: sha, ok: false, error: 'NoAttestation', why: 'GitHub holds no build attestation for this file.' };
       }
-      return this.verifyPacked(r, await repoId(r), tag, a.name, sha, packed);
+      const out = await this.verifyPacked(r, await repoId(r), tag, a.name, sha, packed);
+      return wasms.length > 1 ? { ...out, other_assets: wasms.filter((n) => n !== a.name), note2: `This release has ${wasms.length} wasm files; add &asset=NAME to check another.` } : out;
     },
     async verifyPacked(/** @type {string} */ r, /** @type {string} */ rid, /** @type {string} */ tag, /** @type {string} */ assetName, /** @type {string} */ sha, /** @type {any} */ packed) {
       const a = { name: assetName };
@@ -319,7 +336,7 @@ export function demo(net, admin, guardian, st, data) {
       ];
       return {
         repo: r, tag, asset: a.name, wasm: sha, ok: true, claims, cpu,
-        rekor_index: packed.log_index?.toString() ?? null, rekor_tree_leaf: packed.leaf_index?.toString() ?? null,
+        rekor_index: packed.log_index?.toString() ?? (await rekorIndex(packed).catch(() => null)), rekor_tree_leaf: packed.leaf_index?.toString() ?? null,
         lockable, on_default_branch: onMain, warnings,
         note: onMain === false ? warnings[0] : tagOk ? `Built from release tag ${ref.slice(10)}: a lock with the default policy (refs/tags/v + a newer version) accepts this build as it is.`
           : `The attestation is real, but it was built from ${ref || 'an unknown ref'}, not a vX.Y.Z release tag: the default lock policy (refs/tags/v + a newer version) would refuse it. Release from a vX.Y.Z tag to use the lock.`,

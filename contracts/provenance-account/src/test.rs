@@ -165,3 +165,23 @@ fn rules_change_waits_the_long_delay_and_cannot_be_overwritten() {
     let thief = Address::generate(&t.env);
     assert_eq!(call(&t, "set_admin", vec![&t.env, thief.into_val(&t.env)]), Err(AccountError::NotAllowed));
 }
+
+#[test]
+fn owner_key_rotation_waits_and_needs_the_guardian() {
+    let t = setup();
+    t.env.mock_all_auths();
+    let new_owner = BytesN::<32>::random(&t.env);
+    t.client.propose_owner(&new_owner);
+    assert!(t.client.try_propose_owner(&new_owner).is_err());
+    t.env.ledger().with_mut(|l| l.sequence_number += 1000);
+    assert_eq!(t.client.try_apply_owner().err().unwrap().unwrap(), AccountError::NotApproved.into());
+    t.client.approve_owner();
+    t.client.apply_owner();
+    assert_eq!(t.client.owner(), new_owner);
+    // the old key no longer signs anything
+    t.env.set_auths(&[]);
+    let payload = BytesN::<32>::random(&t.env);
+    let sig = OwnerSignature { signature: BytesN::from_array(&t.env, &t.key.sign(&payload.to_array()).to_bytes()) };
+    let ctx = Context::Contract(ContractContext { contract: t.target.clone(), fn_name: Symbol::new(&t.env, "set_fee"), args: vec![&t.env, 3u32.into_val(&t.env)] });
+    assert!(t.env.try_invoke_contract_check_auth::<AccountError>(&t.acc, &payload, sig.into_val(&t.env), &vec![&t.env, ctx]).is_err());
+}
