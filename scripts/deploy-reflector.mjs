@@ -67,6 +67,8 @@ const claims = staged.value?.claims;
 const g = await review(REPO, String(claims?.commit ?? ''), null);
 out.guardian = g;
 if (staged.ok && g.approve) {
+  const ap = await submit(net, guardian, call(account.contractId, 'approve', new Address(R.legacy.contract).toScVal()));
+  out.approved = { tx: ap.hash, ok: ap.ok };
   for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < (staged.value.ready_at ?? 0); i++) await new Promise((r) => setTimeout(r, 1500));
   const up = await callAsAccount(net, owner, owner, R, 'update_contract', [xdr.ScVal.scvBytes(Buffer.from(v7.wasm_sha256, 'hex'))]);
   out.upgrade = { tx: up.tx, ok: up.ok, code: up.code, sim: up.simError };

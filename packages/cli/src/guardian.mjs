@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * The guardian's review rule: a staged release is approved only if its commit is on the
- * repository's protected default branch (where, in a real team, merging needs a reviewed pull
- * request). A tag pushed from a laptop on an unmerged commit is vetoed. Reads the answer from the
+ * repository's default branch. Protect that branch (merging needs a reviewed pull request) and the
+ * rule means "someone reviewed this code". A tag pushed from a laptop on an unmerged commit is vetoed. Reads the answer from the
  * demo snapshot when it has one, else asks GitHub's compare API.
  */
 import { gh } from './github.mjs';
@@ -21,6 +21,6 @@ export async function review(/** @type {string} */ repo, /** @type {string} */ t
     commit = cmp?.commits?.at(-1)?.sha ?? commit;
   }
   return onMain
-    ? { approve: true, reason: `${tag} is a commit on the protected ${def} branch.`, commit }
-    : { approve: false, reason: `${tag} points at a commit that was never merged into ${def}: nobody reviewed it.`, commit };
+    ? { approve: true, reason: `${tag} is a commit on the default branch (${def}).`, commit }
+    : { approve: false, reason: `${tag} points at a commit that was never merged into ${def}.`, commit };
 }

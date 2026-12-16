@@ -180,5 +180,5 @@ export function contractErrorCode(/** @type {any} */ x) {
 export const ERRORS = {
   1: 'BadCert', 2: 'WrongIssuer', 3: 'WrongRepo', 4: 'WrongRef', 5: 'SubjectMismatch', 6: 'BadSignature', 7: 'BodyMismatch',
   8: 'NotInLog', 9: 'BadCheckpoint', 10: 'Downgrade', 11: 'WrongWorkflow', 12: 'WrongRunner', 13: 'BadStatement', 14: 'BadBundle',
-  15: 'WrongPredicate', 16: 'NotATag', 17: 'NotFromFulcio', 18: 'WrongArtifact', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending', 24: 'NothingStaged', 25: 'AlreadyStaged',
+  15: 'WrongPredicate', 16: 'NotATag', 17: 'NotFromFulcio', 18: 'WrongArtifact', 21: 'NothingPending', 22: 'TooEarly', 23: 'AlreadyPending', 24: 'NothingStaged', 25: 'AlreadyStaged', 26: 'NotApproved',
 };

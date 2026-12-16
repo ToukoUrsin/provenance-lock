@@ -58,6 +58,8 @@ pub enum LockError {
     NothingStaged = 24,
     /// An upgrade is already staged.
     AlreadyStaged = 25,
+    /// A staged upgrade has no approval from the guardian yet.
+    NotApproved = 26,
 }
 
 /// What a contract owner pins (see lock_core::Policy). Empty bytes in `workflow_prefix` or

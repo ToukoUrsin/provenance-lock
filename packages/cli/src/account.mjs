@@ -122,9 +122,13 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       await ensureWasm(net, ownerKp, await asset.load());
       const staged = await stageOnAccount(net, ownerKp, ownerKp, st, asset.sha256, packed);
       if (!staged.ok) return { kind: 'legacy-insider', ok: false, staged };
+      // The thief asks the account to sign the upgrade once the delay is over, with no approval: refused.
+      const readyAt = staged.value?.ready_at ?? 0;
+      for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
+      const early = why(await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]));
       const g = await reviewTag('v99.0.0');
       const v = g.approve ? null : await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal()));
-      return { kind: 'legacy-insider', tag: 'v99.0.0', staged: { tx: staged.tx }, guardian: g, vetoed: v ? { tx: v.hash, ok: v.ok } : null };
+      return { kind: 'legacy-insider', tag: 'v99.0.0', staged: { tx: staged.tx }, executed_without_approval: { tx: early.tx, ok: early.ok, error: early.error }, guardian: g, vetoed: v ? { tx: v.hash, ok: v.ok } : null };
     },
     /** The real way: stage the next attested release, wait out the veto window, upgrade. */
     async upgrade() {
@@ -140,19 +144,21 @@ export function legacyDemo(/** @type {any} */ net, /** @type {any} */ ownerKp, /
       if (!staged.ok) return { kind: 'legacy-upgrade', ok: false, staged };
       const g = await reviewTag(next.tag);
       if (!g.approve) { const v = await submit(net, guardianKp, call(st.legacy.account, 'veto', new Address(target()).toScVal())); return { kind: 'legacy-upgrade', ok: false, guardian: g, vetoed: { tx: v.hash } }; }
+      const ap = await submit(net, guardianKp, call(st.legacy.account, 'approve', new Address(target()).toScVal()));
       const readyAt = staged.value?.ready_at ?? 0;
       for (let i = 0; i < 40 && (await net.server.getLatestLedger()).sequence < readyAt; i++) await new Promise((r) => setTimeout(r, 1500));
       const r = await callAsAccount(net, ownerKp, ownerKp, st, 'upgrade', [hashScVal(asset.sha256)]);
-      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
+      return { kind: 'legacy-upgrade', tag: next.tag, staged_tx: staged.tx, approved_tx: ap.hash, ...r, guardian: g, version: r.ok ? await version() : null, rekor_index: packed.log_index?.toString() ?? null };
     },
   };
 }
 
-export const ACCOUNT_ERRORS = { 30: 'NotAllowed', 31: 'NotStaged', 32: 'TooEarly', 33: 'BadUpgradeCall', 34: 'NothingPending' };
+export const ACCOUNT_ERRORS = { 30: 'NotAllowed', 31: 'NotStaged', 32: 'TooEarly', 33: 'BadUpgradeCall', 34: 'NothingPending', 35: 'AlreadyPending', 36: 'NotApproved' };
 export const ACCOUNT_WHY = {
   NotStaged: 'No attested release was staged for this code, so the account will not sign the upgrade.',
   NotAllowed: 'Not on the account\'s allow-list: it never signs a hand-over of the admin role.',
   TooEarly: 'The release is staged but its public veto window is still running.',
+  NotApproved: 'The release is staged but the guardian has not approved it, so the account will not sign the upgrade.',
 };
 
 /** Stage a release on the account (owner-authorized self call). */

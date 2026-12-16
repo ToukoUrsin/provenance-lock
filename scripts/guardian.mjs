@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // @ts-check
 /**
- * Guardian bot. Watches a fleet and/or Provenance Accounts for staged upgrades and vetoes any
- * whose release commit is not on the repository's protected default branch.
+ * Guardian bot. Watches a fleet and/or Provenance Accounts for staged upgrades. It approves one
+ * on-chain only when the release commit is on the repository's default branch and vetoes the rest.
+ * A staged upgrade never runs without its approval, so a stopped guardian blocks, it never lets through.
  *
  *   GUARDIAN_SECRET=S... GITHUB_TOKEN=... node scripts/guardian.mjs --repo OWNER/REPO [--fleet C...] [--account C... --target C...] [--network testnet] [--once]
  *
@@ -29,7 +30,8 @@ async function checkFleet(/** @type {string} */ fleet) {
   const ref = String(s.claims.commit);
   const g = await review(/** @type {string} */ (repo), ref, null);
   console.log(new Date().toISOString(), 'fleet', fleet.slice(0, 8), String(s.claims.git_ref), g.approve ? 'APPROVE' : 'VETO', g.reason);
-  if (!g.approve) { const r = await submit(net, kp, call(fleet, 'veto_upgrade')); console.log('  veto tx', r.hash, r.ok); }
+  const r = g.approve ? await submit(net, kp, call(fleet, 'approve_upgrade')) : await submit(net, kp, call(fleet, 'veto_upgrade'));
+  console.log(g.approve ? '  approve tx' : '  veto tx', r.hash, r.ok);
 }
 
 async function checkAccount(/** @type {string} */ account, /** @type {string} */ target) {
@@ -40,7 +42,8 @@ async function checkAccount(/** @type {string} */ account, /** @type {string} */
   seen.add(key);
   const g = await review(/** @type {string} */ (repo), String(s.claims.commit), null);
   console.log(new Date().toISOString(), 'account', account.slice(0, 8), String(s.claims.git_ref), g.approve ? 'APPROVE' : 'VETO', g.reason);
-  if (!g.approve) { const r = await submit(net, kp, call(account, 'veto', new Address(target).toScVal())); console.log('  veto tx', r.hash, r.ok); }
+  const r = await submit(net, kp, call(account, g.approve ? 'approve' : 'veto', new Address(target).toScVal()));
+  console.log(g.approve ? '  approve tx' : '  veto tx', r.hash, r.ok);
 }
 
 for (;;) {

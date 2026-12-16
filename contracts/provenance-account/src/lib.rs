@@ -5,8 +5,8 @@
 //! admin signature itself carries the rule: the account's `__check_auth` approves
 //!
 //! - an upgrade call (`upgrade` by default) only for a wasm hash that was *staged* here with a
-//!   valid GitHub Actions / Sigstore attestation for a newer release, and only after the staging
-//!   delay in which the guardian can veto it;
+//!   valid GitHub Actions / Sigstore attestation for a newer release, only after the staging
+//!   delay, and only once the guardian approved it (silence blocks; the guardian can also veto);
 //! - a short allow-list of everyday admin calls (for example `set_fee`) with the owner's key;
 //! - nothing else: handing the admin role away, deploying contracts, or any call not listed.
 //!
@@ -38,6 +38,8 @@ pub enum AccountError {
     NothingPending = 34,
     /// A rules change is already pending.
     AlreadyPending = 35,
+    /// The staged upgrade has no approval from the guardian yet.
+    NotApproved = 36,
 }
 
 #[contracttype]
@@ -73,6 +75,8 @@ pub struct Staged {
     pub wasm_hash: BytesN<32>,
     pub claims: Claims,
     pub ready_at: u32,
+    /// Set by the guardian; the upgrade signature is refused until then.
+    pub approved: bool,
 }
 
 #[contracttype]
@@ -90,6 +94,14 @@ pub struct UpgradeStaged {
     pub wasm_hash: BytesN<32>,
     pub git_ref: soroban_sdk::String,
     pub ready_at: u32,
+}
+
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeApproved {
+    #[topic]
+    pub target: Address,
+    pub wasm_hash: BytesN<32>,
 }
 
 #[contractevent]
@@ -158,11 +170,23 @@ impl ProvenanceAccount {
         let r = rules(&env);
         let claims = VerifierClient::new(&env, &env.storage().instance().get(&Key::Verifier).unwrap()).verify(&r.policy, &wasm_hash, &bundle);
         require_newer(&env, &claims.version, env.storage().persistent().get(&Key::Version(target.clone())));
-        let s = Staged { wasm_hash: wasm_hash.clone(), claims: claims.clone(), ready_at: env.ledger().sequence() + r.delay };
+        let s = Staged { wasm_hash: wasm_hash.clone(), claims: claims.clone(), ready_at: env.ledger().sequence() + r.delay, approved: false };
         env.storage().persistent().set(&Key::Staged(target.clone()), &s);
         UpgradeStaged { target, wasm_hash, git_ref: claims.git_ref, ready_at: s.ready_at }.publish(&env);
         bump(&env);
         s
+    }
+
+    /// The guardian approves a staged upgrade after checking it. Without this it never runs.
+    pub fn approve(env: Env, target: Address) {
+        let g: Address = env.storage().instance().get(&Key::Guardian).unwrap();
+        g.require_auth();
+        let key = Key::Staged(target.clone());
+        let mut s: Staged = env.storage().persistent().get(&key).unwrap_or_else(|| panic_with_error!(&env, AccountError::NotStaged));
+        s.approved = true;
+        env.storage().persistent().set(&key, &s);
+        UpgradeApproved { target, wasm_hash: s.wasm_hash }.publish(&env);
+        bump(&env);
     }
 
     /// The guardian stops a staged upgrade.
@@ -266,6 +290,9 @@ impl CustomAccountInterface for ProvenanceAccount {
                 }
                 if env.ledger().sequence() < s.ready_at {
                     return Err(AccountError::TooEarly);
+                }
+                if !s.approved {
+                    return Err(AccountError::NotApproved);
                 }
                 env.storage().persistent().remove(&key);
                 env.storage().persistent().set(&Key::Version(c.contract.clone()), &s.claims.version);

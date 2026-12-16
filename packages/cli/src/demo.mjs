@@ -129,6 +129,7 @@ const newer = (/** @type {number[]} */ a, /** @type {number[]} */ b) => a[0] - b
 
 /** Explains a refusal in plain words. */
 export const WHY = {
+  NotApproved: 'The release is staged but the guardian never approved it, so it cannot run.',
   SubjectMismatch: 'No GitHub Actions attestation names this wasm. It was not built by the release workflow.',
   WrongRepo: 'The attestation is genuine, but the build ran in another repository.',
   WrongArtifact: 'The attestation is genuine, but for another contract of the same repository.',
@@ -209,14 +210,17 @@ export function demo(net, admin, guardian, st, data) {
         const v = await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
         return { ok: false, vetoed: { tx: v.hash, explorer: v.explorer }, guardian: g, tag: next.tag, staged_tx: r.hash };
       }
+      let approved = null;
       if (delay > 0) {
-        // Staged: wait out the (short, demo) delay in which a guardian could veto, then run it.
+        // Staged: the guardian approves on-chain (without it the upgrade never runs), the (short,
+        // demo) delay passes, then anyone can run it.
+        approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade'));
         const s = await read(net, st.fleet, 'staged');
         await waitForLedger(s.ready_at);
         exec = await submit(net, admin, call(st.fleet, 'execute_upgrade'));
       }
       return {
-        ok: exec ? exec.ok : r.ok, tx: exec ? exec.hash : r.hash, explorer: exec ? exec.explorer : r.explorer, staged_tx: exec ? r.hash : null, delay_ledgers: delay,
+        ok: exec ? exec.ok : r.ok, tx: exec ? exec.hash : r.hash, explorer: exec ? exec.explorer : r.explorer, staged_tx: exec ? r.hash : null, approved_tx: approved?.hash ?? null, delay_ledgers: delay,
         tag: next.tag, wasm: asset.sha256, rekor_index: packed.log_index?.toString() ?? null, claims: r.value, guardian: g,
       };
     },
@@ -228,9 +232,17 @@ export function demo(net, admin, guardian, st, data) {
       const { asset, packed } = await demoRelease(repo, tag);
       await ensureWasm(net, admin, await asset.load());
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
+      // The thief runs it as soon as the delay is over, before anyone approved it: refused on-chain.
+      const s = await read(net, st.fleet, 'staged').catch(() => null);
+      let early = null;
+      if (s) {
+        await waitForLedger(s.ready_at);
+        const x = await submit(net, admin, call(st.fleet, 'execute_upgrade'), { sorobanData: failingUpgradeData(st) });
+        early = { tx: x.hash, explorer: x.explorer, ok: x.ok, error: x.ok ? null : 'NotApproved' };
+      }
       const g = await review(repo, tag, snapRef);
       const v = g.approve ? null : await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
-      return { kind: 'insider', tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, guardian: g, vetoed: v ? { tx: v.hash, explorer: v.explorer, ok: v.ok } : null, delay_ledgers: st.upgrade_delay };
+      return { kind: 'insider', tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, executed_without_approval: early, guardian: g, vetoed: v ? { tx: v.hash, explorer: v.explorer, ok: v.ok } : null, delay_ledgers: st.upgrade_delay };
     },
     /** The admin key installs a laptop build, with the real attestation of the installed release. */
     async attackBackdoor() {

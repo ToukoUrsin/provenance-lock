@@ -205,7 +205,7 @@ fn an_unattested_first_release_cannot_start_a_fleet() {
 }
 
 #[test]
-fn with_an_upgrade_delay_a_genuine_release_waits_and_the_guardian_can_veto_it() {
+fn with_an_upgrade_delay_a_genuine_release_waits_and_runs_only_with_the_guardians_approval() {
     let env = Env::default();
     env.mock_all_auths();
     let fake = env.register(FakeVerifier, ());
@@ -224,9 +224,13 @@ fn with_an_upgrade_delay_a_genuine_release_waits_and_the_guardian_can_veto_it() 
     f.veto_upgrade();
     assert_eq!(f.staged(), None);
     assert_eq!(f.try_execute_upgrade().err().unwrap().unwrap(), LockError::NothingStaged.into());
-    // Unopposed, it runs after the delay.
+    // Silence blocks: after the delay it still needs the guardian's approval.
     f.upgrade(&w2, &bundle(&env));
     env.ledger().with_mut(|l| l.sequence_number += 50);
+    assert_eq!(f.try_execute_upgrade().err().unwrap().unwrap(), LockError::NotApproved.into());
+    assert_eq!(f.current(), w1);
+    f.approve_upgrade();
+    assert!(f.staged().unwrap().approved);
     f.execute_upgrade();
     assert_eq!(f.current(), w2);
     assert_eq!(f.version(), Version { major: 1, minor: 1, patch: 0 });

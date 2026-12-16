@@ -10,7 +10,8 @@
 //! Optional upgrade delay (`upgrade_delay` > 0): an attested upgrade is first *staged* and runs
 //! only after that many ledgers, and the guardian can veto it meanwhile. That covers the case a
 //! provenance check cannot: a compromised developer who can push a release tag gets a genuine
-//! attestation, but the staged release is public for the whole delay and the guardian stops it.
+//! attestation, but the staged release is public for the whole delay and runs only once the
+//! guardian has approved it. Silence blocks: without the guardian's approval nothing installs.
 #![no_std]
 use provenance_lock::{require_newer, Bundle, Claims, LockError, Policy, VerifierClient, Version};
 use soroban_sdk::{
@@ -52,6 +53,14 @@ pub struct UpgradeStaged {
     pub git_ref: String,
     pub commit: String,
     pub ready_at: u32,
+}
+
+/// The guardian approved a staged upgrade.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct UpgradeApproved {
+    #[topic]
+    pub wasm_hash: BytesN<32>,
 }
 
 #[contractevent]
@@ -99,6 +108,8 @@ pub struct StagedUpgrade {
     pub claims: Claims,
     /// First ledger at which `execute_upgrade` succeeds.
     pub ready_at: u32,
+    /// Set by the guardian; `execute_upgrade` refuses until then.
+    pub approved: bool,
 }
 
 #[contracttype]
@@ -179,7 +190,7 @@ impl Fleet {
                 panic_with_error!(&env, LockError::AlreadyStaged);
             }
             let ready_at = env.ledger().sequence() + delay;
-            env.storage().instance().set(&Key::Staged, &StagedUpgrade { wasm_hash: wasm_hash.clone(), claims: claims.clone(), ready_at });
+            env.storage().instance().set(&Key::Staged, &StagedUpgrade { wasm_hash: wasm_hash.clone(), claims: claims.clone(), ready_at, approved: false });
             UpgradeStaged { wasm_hash, git_ref: claims.git_ref.clone(), commit: claims.commit.clone(), ready_at }.publish(&env);
             bump(&env);
             return claims;
@@ -188,16 +199,30 @@ impl Fleet {
         claims
     }
 
-    /// Anyone can run a staged upgrade once its delay is over.
+    /// Anyone can run a staged upgrade once its delay is over and the guardian has approved it.
     pub fn execute_upgrade(env: Env) -> Claims {
         let s: StagedUpgrade = env.storage().instance().get(&Key::Staged).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingStaged));
         if env.ledger().sequence() < s.ready_at {
             panic_with_error!(&env, LockError::TooEarly);
         }
+        if !s.approved {
+            panic_with_error!(&env, LockError::NotApproved);
+        }
         require_newer(&env, &s.claims.version, Some(get(&env, Key::Version)));
         env.storage().instance().remove(&Key::Staged);
         Self::install(&env, s.wasm_hash, &s.claims);
         s.claims
+    }
+
+    /// The guardian approves the staged upgrade after checking it (for example: its commit is on the
+    /// protected default branch). Without this, the staged upgrade never runs.
+    pub fn approve_upgrade(env: Env) {
+        get::<Address>(&env, Key::Guardian).require_auth();
+        let mut s: StagedUpgrade = env.storage().instance().get(&Key::Staged).unwrap_or_else(|| panic_with_error!(&env, LockError::NothingStaged));
+        s.approved = true;
+        env.storage().instance().set(&Key::Staged, &s);
+        UpgradeApproved { wasm_hash: s.wasm_hash }.publish(&env);
+        bump(&env);
     }
 
     /// The guardian stops a staged upgrade (for example a release pushed by a compromised developer).

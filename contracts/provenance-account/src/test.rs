@@ -93,7 +93,7 @@ fn everyday_admin_calls_on_the_allow_list_pass() {
 }
 
 #[test]
-fn staged_attested_release_passes_only_after_the_delay_and_once() {
+fn staged_attested_release_passes_only_after_the_delay_with_approval_and_once() {
     let t = setup();
     t.env.mock_all_auths();
     let wasm = BytesN::<32>::random(&t.env);
@@ -102,6 +102,11 @@ fn staged_attested_release_passes_only_after_the_delay_and_once() {
     t.env.set_auths(&[]);
     assert_eq!(call(&t, "upgrade", vec![&t.env, wasm.into_val(&t.env)]), Err(AccountError::TooEarly));
     t.env.ledger().with_mut(|l| l.sequence_number += 10);
+    // silence blocks: no guardian approval yet
+    assert_eq!(call(&t, "upgrade", vec![&t.env, wasm.into_val(&t.env)]), Err(AccountError::NotApproved));
+    t.env.mock_all_auths();
+    t.client.approve(&t.target);
+    t.env.set_auths(&[]);
     let other = BytesN::<32>::random(&t.env);
     assert_eq!(call(&t, "upgrade", vec![&t.env, other.into_val(&t.env)]), Err(AccountError::NotStaged));
     assert_eq!(call(&t, "upgrade", vec![&t.env, wasm.into_val(&t.env)]), Ok(()));
@@ -120,6 +125,7 @@ fn guardian_veto_and_downgrade() {
     t.client.veto(&t.target);
     assert_eq!(t.client.staged(&t.target), None);
     t.client.stage_upgrade(&t.target, &w1, &bundle(&t.env));
+    t.client.approve(&t.target);
     t.env.ledger().with_mut(|l| l.sequence_number += 10);
     t.env.set_auths(&[]);
     assert_eq!(call(&t, "upgrade", vec![&t.env, w1.into_val(&t.env)]), Ok(()));
