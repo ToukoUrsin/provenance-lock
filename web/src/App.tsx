@@ -453,6 +453,7 @@ export function App() {
         </p>
         <div className={`stage ${stamp ? 'stamped' : ''}`}>
           <Fleet s={s} flip={flip} />
+        <p className="sub small">Each square is a member contract. Members run the fleet's executable by reference (CAP-85), so stellar.expert may show an older wasm for a member until it next changes state; Check a contract below reads the live code.</p>
           {stamp ? <div className="stamp" key={stamp}>Refused</div> : null}
         </div>
         <div className="seal">

@@ -5,8 +5,9 @@
  * it at its first attested build, with the policy that team's own usual release path implies:
  * its repository, its usual workflow file, its usual ref (vX.Y.Z tags, or its main branch, pinned
  * exactly) and its usual runner. Builds are taken in the order Sigstore's CT log timestamped
- * them; each is checked by the deployed verifier (simulation on testnet, no fee), then the
- * version rule (newer tag, or a later build of the pinned branch). Prints what would have
+ * them; each is checked by the deployed verifier (a simulation on testnet, no fee), then the
+ * contracts' version rule (newer tag, or a later build of the pinned branch), applied here in
+ * JavaScript exactly as require_newer does it. Prints what would have
  * installed and what the contract would have refused, and why. Writes fixtures/replay.json and
  * numbers.json "replay".
  *   node scripts/replay.mjs [--verifier C...]
@@ -104,7 +105,9 @@ for (const [k, xs] of groups) {
 const refusedTotal = Object.values(tally.refused).reduce((a, b) => a + b, 0);
 const lockable = results.filter((r) => r.lockable_as_is);
 const clean = lockable.filter((r) => Object.keys(r.counts).every((o) => ['first', 'install', 'same_build'].includes(o)));
-const summary = { verifier, groups: results.length, repos: new Set(results.map((r) => r.repo)).size, lockable_groups: lockable.length, lockable_repos: new Set(lockable.map((r) => r.repo)).size, ...tally, refused_total: refusedTotal, groups_never_refused: clean.length, run_at: new Date().toISOString() };
+const withUp = lockable.filter((r) => r.steps.filter((x) => x.outcome !== 'same_build').length > 1);
+const withUpClean = withUp.filter((r) => Object.keys(r.counts).every((o) => ['first', 'install', 'same_build'].includes(o)));
+const summary = { verifier, groups: results.length, groups_with_upgrade: withUp.length, groups_with_upgrade_never_refused: withUpClean.length, repos: new Set(results.map((r) => r.repo)).size, lockable_groups: lockable.length, lockable_repos: new Set(lockable.map((r) => r.repo)).size, ...tally, refused_total: refusedTotal, groups_never_refused: clean.length, run_at: new Date().toISOString() };
 await writeFile(new URL('fixtures/replay.json', root), JSON.stringify({ summary, results }, null, 1));
 const nums = JSON.parse(await readFile(new URL('numbers.json', root), 'utf8'));
 nums.replay = summary;

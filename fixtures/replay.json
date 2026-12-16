@@ -17,7 +17,9 @@
   },
   "refused_total": 70,
   "groups_never_refused": 102,
-  "run_at": "2026-12-16T12:13:28.640Z"
+  "run_at": "2026-12-16T12:13:28.640Z",
+  "groups_with_upgrade": 45,
+  "groups_with_upgrade_never_refused": 36
  },
  "results": [
   {
