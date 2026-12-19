@@ -154,6 +154,9 @@ async function freshState() {
     canAct: !!live && !resetting, resetting, numbers, log: log.slice(-12).reverse(),
   };
   stateCache = { at: Date.now(), value };
+  // A fleet with every demo release installed (for example after a cold start on an older deploy file)
+  // is replaced at once, so a visitor never lands on a fleet with nothing left to ship.
+  if (live && rels.length && !next && !resetting) resetWhenDone();
   return value;
 }
 
