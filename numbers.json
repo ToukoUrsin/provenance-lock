@@ -6,7 +6,10 @@
     "repos": 66,
     "skipped_no_rekor_proof": 13,
     "repos_searched": 152,
-    "fetched_at": "2026-12-14T21:38:36.401Z"
+    "fetched_at": "2026-12-14T21:38:36.401Z",
+    "outside": 502,
+    "outside_repos": 65,
+    "demo_repo": 31
   },
   "rejects": {
     "swapped_wasm": 533,
@@ -737,5 +740,20 @@
     "run_at": "2026-12-16T12:13:28.640Z",
     "groups_with_upgrade": 45,
     "groups_with_upgrade_never_refused": 36
+  },
+  "vaults": {
+    "xlm_each": 5000,
+    "plain": {
+      "upgrade_ok": true,
+      "drained": true,
+      "upgrade_tx": "8182f7ed727cb125bb9dca85d1a924b8ba170468f7f052a6d5e77d3f9af8d700",
+      "drain_tx": "3229334c2a60533a79b68f0e6d8593198d64682b1b49b964ae3fe40399c622fc"
+    },
+    "locked": {
+      "upgrade_ok": false,
+      "error_code": 31,
+      "upgrade_tx": "a86a67245c66b1ac6824bbc30f3448d2546f74b65468a125ac339cc5300a3af0",
+      "kept_xlm": 5000
+    }
   }
 }
