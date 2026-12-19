@@ -3,6 +3,14 @@ import { act, check, getState, short, type State } from './api';
 
 const REPO_URL = 'https://github.com/ToukoUrsin/provenance-lock';
 
+/** Seconds since this mounted: real transactions take 20-80 s, so the button shows they are moving. */
+function Elapsed({ hint }: { hint?: string }) {
+  const [t0] = useState(() => Date.now());
+  const [, tick] = useState(0);
+  useEffect(() => { const id = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(id); }, []);
+  return <>{` ${Math.round((Date.now() - t0) / 1000)} s`}{hint ? ` · ${hint}` : ''}</>;
+}
+
 type Attack = { kind: string; title: string; detail: (s: State | null) => string };
 const ATTACKS: Attack[] = [
   { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
@@ -183,7 +191,7 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
       <div className="attacks">
         {buttons.map((b) => (
           <button key={b.kind} className="attack" onClick={() => run(b.kind)} disabled={!!busy || !s?.canAct}>
-            <b>{busy === b.kind ? 'Sending…' : b.title}</b>
+            <b>{busy === b.kind ? <>Sending…<Elapsed /></> : b.title}</b>
             <span>{b.detail}</span>
           </button>
         ))}
@@ -191,8 +199,8 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
       {result && <LegacyResult s={s} r={result} />}
       {s?.reflector && (
         <div className="reflector">
-          <b>A real project's contract, locked as-is</b>
-          <p>Reflector's own attested oracle release v{s.reflector.before} runs on testnet with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed.</p>
+          <b>A real project's release, locked as-is (our testnet copy)</b>
+          <p>Reflector's own attested oracle release v{s.reflector.before} runs on our testnet copy with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed.</p>
           <div className="links">
             <a className="tx" href={`${s.explorer}/contract/${s.reflector.oracle}`} target="_blank" rel="noreferrer">Oracle ↗</a>
             <Tx s={s} hash={s.reflector.backdoor} label="Backdoor refused" />{(s.reflector as any).sibling && <Tx s={s} hash={(s.reflector as any).sibling} label="Beam contract instead: refused" />}
@@ -514,7 +522,7 @@ export function App() {
         <div className="attacks">
           {ATTACKS.map((a) => (
             <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
-              <b>{busy === a.kind ? ((s as any)?.queued > 1 ? `Waiting behind ${(s as any).queued - 1} other visitor action(s)…` : 'Sending…') : a.title}</b>
+              <b>{busy === a.kind ? ((s as any)?.queued > 1 ? `Waiting behind ${(s as any).queued - 1} other visitor action(s)…` : <>Sending…<Elapsed hint={a.kind === 'release' ? 'stage, guardian approval, install: about a minute' : 'real testnet transactions: 20-60 s'} /></>) : a.title}</b>
               <span>{a.detail(s)}</span>
             </button>
           ))}
