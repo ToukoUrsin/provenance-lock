@@ -147,7 +147,7 @@ export const WHY = {
   WrongRepo: 'The attestation is genuine, but the build ran in another repository.',
   WrongArtifact: 'The attestation is genuine, but for another contract of the same repository.',
   NotFromFulcio: 'The certificate copies GitHub\'s fields, but Sigstore\'s Certificate Transparency log never saw Fulcio issue it.',
-  Downgrade: 'The attestation is genuine, but it is for an older release than the one installed.',
+  Downgrade: 'The attestation is genuine, but its release is not newer than the one installed.',
   WrongWorkflow: 'The build ran another workflow than the one the policy pins.',
   WrongRef: 'The build was not made from a release tag.',
   NotATag: 'The build was not made from a release tag.',
@@ -352,7 +352,7 @@ export function demo(net, admin, guardian, st, data) {
     async attackDowngrade() {
       const cur = (await current()).split('.').map(Number);
       const older = (await releases(repo)).filter((r) => newer(r.v, cur) < 0);
-      if (!older.length) return { kind: 'downgrade', skipped: true, message: 'No older release than the installed one yet.' };
+      if (!older.length) return { kind: 'downgrade', skipped: true, message: 'The fleet is on its first release, so there is nothing older to roll back to yet. Install the next release, then try again.' };
       const pick = older[0];
       const { asset, packed } = await demoRelease(repo, pick.tag);
       await ensureWasm(net, admin, await asset.load());

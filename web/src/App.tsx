@@ -9,7 +9,7 @@ const ATTACKS: Attack[] = [
   { kind: 'forge', title: "Forge GitHub's certificate", detail: () => 'A look-alike certificate: your own key, every GitHub field copied.' },
   { kind: 'insider', title: 'Push a release from a hacked laptop', detail: () => 'Tag v99.0.0 on an unmerged commit. GitHub really builds and attests it.' },
   { kind: 'foreign', title: 'Borrow a real proof', detail: (s) => `A genuine GitHub attestation, from ${s?.foreign?.repo ?? 'another project'}.` },
-  { kind: 'downgrade', title: 'Roll back to v1.0.0', detail: () => 'A genuine older release, the kind with a known bug.' },
+  { kind: 'downgrade', title: 'Roll back to an older release', detail: () => 'A genuine older release, the kind with a known bug.' },
   { kind: 'policy', title: 'Change the rules', detail: () => 'Point the lock at your own repository.' },
 ];
 
