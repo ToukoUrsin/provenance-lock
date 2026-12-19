@@ -6,7 +6,7 @@ Live: https://hk-stellar-hacks-full-orb.fly.dev · Code: https://github.com/Touk
 
 In 2024 malware made Radiant Capital's signers hand control to an attacker, who upgraded its contracts; $50M was lost. On Stellar, a contract's admin key can replace its code with anything.
 
-Provenance Lock adds a check a stolen key cannot pass: new wasm needs a GitHub Actions build attestation from the right repository, ref, workflow and artifact, logged in Sigstore Rekor, newer than the installed one. Contracts check the proof themselves with Soroban's SHA-256 and secp256r1 host functions; SEP-55 only lets explorers do it.
+Provenance Lock adds a check stolen keys cannot pass: new wasm needs a GitHub Actions build attestation from the right repository, ref, workflow and artifact, logged in Sigstore Rekor, newer than the installed one. Contracts check the proof themselves with Soroban's SHA-256 and secp256r1 host functions; SEP-55 only lets explorers do it.
 
 **Same stolen key, two vaults** (5,000 testnet XLM each): the plain one is drained by a backdoor upgrade; the locked one refuses it.
 
