@@ -69,7 +69,7 @@ function serial(/** @type {() => Promise<any>} */ fn) {
   queued++;
   const run = () => { step = ''; return within(fn(), 150000, 'The transaction'); };
   const p = chain.then(run, run);
-  chain = p.catch(() => {}).finally(() => queued--);
+  chain = p.catch(() => {}).finally(() => { queued--; step = ''; });
   return p;
 }
 
