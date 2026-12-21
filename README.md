@@ -4,7 +4,7 @@
 
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain.
 
-**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: FILM_URL
+**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/p7088MR7_6g (2:34)
 
 ## The problem
 
@@ -31,7 +31,7 @@ npm install
 npm run demo        # funds two keys with Friendbot, deploys a fleet and a locked contract, serves http://localhost:8080
 ```
 
-Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 30.0.1; about 4 minutes on 8 cores):
+Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 30.0.1; about 5 minutes on 8 cores):
 
 ```sh
 make test           # contract logic, 533 real attestations through the compiled verifier, 67,140 tampered copies

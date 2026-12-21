@@ -5,6 +5,7 @@
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers.
 
 - Try it: https://hk-stellar-hacks-full-orb.fly.dev (200 live testnet contracts, no wallet needed)
+- Film: https://youtu.be/p7088MR7_6g (2:34)
 - Code: https://github.com/ToukoUrsin/provenance-lock
 - Run it yourself: `npm install && npm run demo` (Node 22.12+ only; about a minute)
 
