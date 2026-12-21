@@ -1,21 +1,59 @@
 # Provenance Lock
 
-**Steal a Soroban contract's admin key: you still cannot change its code.**
+**Someone steals the admin key of your Soroban contract. Provenance Lock stops them from replacing its code.**
 
-Live: https://hk-stellar-hacks-full-orb.fly.dev · Code: https://github.com/ToukoUrsin/provenance-lock
+It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers.
 
-In 2024 malware made Radiant Capital's signers hand control to an attacker, who upgraded its contracts; $50M was lost. On Stellar, a contract's admin key can replace its code with anything.
+- Try it: https://hk-stellar-hacks-full-orb.fly.dev (200 live testnet contracts, no wallet needed)
+- Code: https://github.com/ToukoUrsin/provenance-lock
+- Run it yourself: `npm install && npm run demo` (Node 22.12+ only; about a minute)
 
-Provenance Lock adds a check stolen keys cannot pass: new wasm needs a GitHub Actions build attestation from the right repository, ref, workflow and artifact, logged in Sigstore Rekor, newer than the installed one. Contracts check the proof themselves with Soroban's SHA-256 and secp256r1 host functions; SEP-55 only lets explorers do it.
+## The problem
 
-**Same stolen key, two vaults** (5,000 testnet XLM each): the plain one is drained by a backdoor upgrade; the locked one refuses it.
+In October 2024 malware fooled Radiant Capital's signers. The attacker took control of the contracts, upgraded the lending pools to a malicious version and took about $50 million ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/), [Halborn](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024)). They had a multisig. A multisig counts signatures; it cannot tell what code it is approving.
 
-**Try it:** 200 contracts share a CAP-85 executable. With the admin key, install a backdoor, forge GitHub's cert, borrow another repo's proof, roll back, push a hacked-laptop release or repoint the policy: each fails on-chain or never runs without the guardian. A real release switches all 200 in one transaction. Or use your browser's key.
+That was on EVM chains. On Stellar the same door is one call: the admin key of an ordinary upgradeable contract can install any code.
 
-**Strict mode:** pin the protected main branch; the contract alone refuses other refs, no guardian. Shown with RedStone's builds.
+## What it does
 
-**Already deployed?** Make a Provenance Account the admin, no code change. Our testnet copy of Reflector's oracle: a backdoor fails, its real next release installs.
+A locked contract asks for one more thing: GitHub's signed proof that the new wasm was built by your repository's release workflow. The contract checks that proof itself, on-chain.
 
-**Measured** (numbers.json): 533 of 533 real attestations (502 from 65 other repos) verify; 67,140 tampered and 1066 forged copies refused; a check costs 12-13% of a transaction's CPU. Replaying 502 real builds under each team's own release path: 36 of 45 upgrade histories pass unchanged.
+We gave the same stolen key to two testnet vaults holding 5,000 test XLM each. The [plain vault](https://stellar.expert/explorer/testnet/contract/CD54POZNTYQ463PZQPYBLIMI6VOFVBGONEIV7GT5MOQXTAOYVFNVZGHP) took the backdoor and was emptied. The [locked vault](https://stellar.expert/explorer/testnet/contract/CBIEAS76URWTT6CCKBTSUI7PUX2B5NRBC4REVAZOAU7SPA5BUP447SUQ) refused it and still holds every coin.
 
-Limits: trusts GitHub, Fulcio, Rekor; merged code passes; guards code, not all admin calls. Demo: fleet releases use a self-hosted runner (hosted runners are billing-locked); one server holds the demo keys.
+## Try to break it
+
+The site hands you the admin key of 200 contracts. Every button is a real transaction you can open on stellar.expert:
+
+- Install a backdoor: refused.
+- Forge GitHub's certificate with every field copied: refused.
+- Borrow another project's real proof: refused.
+- Roll back to an old release: refused.
+- Push a real release from a hacked laptop: it waits for a second key, the guardian, and is vetoed.
+- Install the next real release: the proof passes, the guardian approves, one transaction updates all 200.
+
+You can also hold the key yourself: your browser makes it, you get your own locked contract, and your own signature still cannot install the backdoor.
+
+## How a team uses it
+
+- **New contract:** add one call to `upgrade`.
+- **Already deployed:** make a Provenance Account the admin. No code change. We showed this on our own testnet copy of Reflector's open-source price oracle: a backdoor was refused, and Reflector's real next release, v7.1.0, installed.
+- **Releasing:** tag as usual, with GitHub's attestation step in the workflow.
+
+## What is new for Stellar
+
+SEP-55 uses these GitHub proofs so an explorer can show where deployed code came from. Here the contract itself checks the proof before its code can change: the certificate log's signature, the signed build statement, the Rekor inclusion proof and checkpoint, the repository, the workflow and the version. It uses Soroban's SHA-256 and secp256r1 host functions and takes about 12% of one transaction's CPU limit. The 200 contracts share one executable through CAP-85 from this year's Protocol 28.
+
+## Does it fit how teams release today?
+
+We collected every public proof of a Soroban build we could find: **502 of 502 from 65 other projects pass.** Replaying them as upgrades under each team's own release habits, 36 of the 45 contracts with an upgrade would have passed with no change. These teams make the proof already; none of them uses this project yet.
+
+## Contracts on testnet
+
+- Verifier: `CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH`
+- Demo fleet: `CAMCYU4NPUKPLYCRB6IKXYI6EIP3X3OKTTSGCMCF5WP6WUOUUPSP6ZOZ`
+- Backdoor refused by the locked vault: `a86a67245c66b1ac6824bbc30f3448d2546f74b65468a125ac339cc5300a3af0`
+- Release installed to all 200: `41f40c31a187e2af7ba81153f4586c050fa447965ba62feb75a439f53659859d`
+
+## Limits
+
+Testnet only and not audited. It trusts GitHub, Sigstore and the workflow you pin. It guards the code, not every admin power, and it cannot stop bad code your team merges. In this demo one server holds both the admin and the guardian key, and our demo releases come from a self-hosted runner, because this GitHub account cannot start hosted ones. In real use the guardian is someone else's key and the policy requires GitHub's own runners.

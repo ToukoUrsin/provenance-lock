@@ -203,7 +203,7 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
         <div><span className="muted">Fee</span><b>{L.fee ?? '…'}</b></div>
         <div><span className="muted">Admin</span><a className="tx" href={`${s!.explorer}/contract/${L.account}`} target="_blank" rel="noreferrer">Provenance Account {short(L.account, 4)} ↗</a></div>
       </div>
-      <div className="answer">{busy.startsWith('legacy-') && <Progress />}{result && <LegacyResult s={s} r={result} />}</div>
+      <div className="answer">{busy.startsWith('legacy-') && !result && <Progress />}{result && <LegacyResult s={s} r={result} />}</div>
       <div className="attacks">
         {buttons.map((b) => (
           <button key={b.kind} className="attack" onClick={() => run(b.kind)} disabled={!!busy || !s?.canAct}>
@@ -485,7 +485,7 @@ export function App() {
           window.setTimeout(() => setStamp(0), 2400);
         }
       }
-      await load();
+      void load();
     } catch (e: any) {
       (isL ? setLres : kind === 'release' ? setRel : setResult)({ error: e.message });
     } finally {
@@ -538,7 +538,7 @@ export function App() {
         <h2>You have the admin key. Try.</h2>
         <p className="sub">Each square above is a live contract. Each button sends a real testnet transaction signed with their admin key.</p>
         <div className="answer">
-          {busy && ATTACKS.some((a) => a.kind === busy) && <Progress />}
+          {busy && !result && ATTACKS.some((a) => a.kind === busy) && <Progress />}
           {result && <Result s={s} r={result} />}
         </div>
         <div className="attacks">
@@ -557,7 +557,7 @@ export function App() {
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
           {busy === 'release' ? 'Installing… (about a minute)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
-        {busy === 'release' && <Progress />}
+        {busy === 'release' && !rel && <Progress />}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
       </section>
 

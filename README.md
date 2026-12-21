@@ -44,13 +44,13 @@ You get the fleet's admin key. Each button is a real transaction:
 
 | You try | The contract answers | Example |
 |---|---|---|
-| Install a backdoor | refused, `#5`: no proof names this wasm | [328ea8a3…](https://stellar.expert/explorer/testnet/tx/328ea8a3642d3f4096ea9ccb46228009987ced7cdc0907465b20698c194b3049) |
-| Forge GitHub's certificate | refused: Sigstore's certificate log never signed it | [9adcccb2…](https://stellar.expert/explorer/testnet/tx/9adcccb2b8edc129c8d6c584b3b458a942e0c9a70b4513bcc8a70cca716a81ad) |
-| Borrow another project's real proof | refused, `#3`: wrong repository | [1f4fcaa8…](https://stellar.expert/explorer/testnet/tx/1f4fcaa85c171bb00bbce4dda683e29bd5709eae3faef39ac53e3c74f1ebbb4e) |
-| Roll back to an old release | refused, `#10`: not newer | [a9af61a4…](https://stellar.expert/explorer/testnet/tx/a9af61a4ca8cd7b63e3b1d66b0615a473fb5752fae11da5510263d6c4e8be390) |
-| Push a real release from a hacked laptop | staged, refused without the guardian's approval (`#26`), then vetoed | [9b803839…](https://stellar.expert/explorer/testnet/tx/9b8038390609866f50ec9bbc5f07e7e02f3a58d7bf4960d73b4559e9cfcecef8) |
-| Repoint the lock at your repository | waits about a day in public, needs the guardian; cancelled | [f1daa0af…](https://stellar.expert/explorer/testnet/tx/f1daa0af7b567c8b000fe7e21291a0eb096eb598018025b3a238755b3d25fa0d) |
-| Install the next real release | proof checked, guardian approves, one transaction switches all 200 contracts | [fe07e3d7…](https://stellar.expert/explorer/testnet/tx/fe07e3d7a38d757981efa197055d1385d3b3eb9b5ab1dd8c49e7e82189f220d7) |
+| Install a backdoor | refused, `#5`: no proof names this wasm | [497bc6d4…](https://stellar.expert/explorer/testnet/tx/497bc6d4aa7c5fdcc288cf5879eb3daa9e40a9186e1207608999ee599c74f21f) |
+| Forge GitHub's certificate | refused: Sigstore's certificate log never signed it | [f4692ea0…](https://stellar.expert/explorer/testnet/tx/f4692ea0c502894f92ba3227e8e25efe467c2bb60e6fd811cfe3fcb6c7a1db74) |
+| Borrow another project's real proof | refused, `#3`: wrong repository | [e77b43e3…](https://stellar.expert/explorer/testnet/tx/e77b43e3a09e79ec0488610537b1b65f907a57b076a93f8b9a2f99cde5d1fadc) |
+| Roll back to an old release | refused, `#10`: not newer | [a16ad780…](https://stellar.expert/explorer/testnet/tx/a16ad780beb70a54f83029ff4210a298765c5b19930587b93cffbd851b340d0a) |
+| Push a real release from a hacked laptop | staged, refused without the guardian's approval (`#26`), then vetoed | [73443c4d…](https://stellar.expert/explorer/testnet/tx/73443c4d3eea68758c858e062d42686e94611eb11e0c46b0cbc9f270de6b0547) |
+| Repoint the lock at your repository | waits about a day in public, needs the guardian; cancelled | [4c742378…](https://stellar.expert/explorer/testnet/tx/4c742378707d16aa9d246f5934f200c6ae995904dddc01264af89f497e8613cb) |
+| Install the next real release | proof checked, guardian approves, one transaction switches all 200 contracts | [41f40c31…](https://stellar.expert/explorer/testnet/tx/41f40c31a187e2af7ba81153f4586c050fa447965ba62feb75a439f53659859d) |
 
 Or press "Make my key and my contract": your browser makes the owner key, the server deploys a contract locked to it, and your own signature still cannot install the backdoor.
 
