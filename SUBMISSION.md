@@ -5,7 +5,7 @@
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers.
 
 - Try it: https://hk-stellar-hacks-full-orb.fly.dev (200 live testnet contracts, no wallet needed)
-- Film: https://youtu.be/p7088MR7_6g (2:34)
+- Film: https://youtu.be/0lFxa8ILPks (2:34)
 - Code: https://github.com/ToukoUrsin/provenance-lock
 - Run it yourself: `npm install && npm run demo` (Node 22.12+ only; about a minute)
 
@@ -42,7 +42,7 @@ You can also hold the key yourself: your browser makes it, you get your own lock
 
 ## What is new for Stellar
 
-SEP-55 uses these GitHub proofs so an explorer can show where deployed code came from. Here the contract itself checks the proof before its code can change: the certificate log's signature, the signed build statement, the Rekor inclusion proof and checkpoint, the repository, the workflow and the version. It uses Soroban's SHA-256 and secp256r1 host functions and takes about 12% of one transaction's CPU limit. The 200 contracts share one executable through CAP-85 from this year's Protocol 28.
+SEP-55 uses these GitHub proofs so an explorer can show where deployed code came from. Here the contract itself checks the proof before its code can change: the certificate log's signature, the signed build statement, the Rekor inclusion proof and checkpoint, the repository, the workflow and the version. It uses Soroban's SHA-256 and secp256r1 host functions and takes about 12% of one transaction's CPU limit. The 200 contracts share one executable through CAP-85 from this year's Protocol 28, close to the Ideas tab's "One update, whole fleet".
 
 ## Does it fit how teams release today?
 

@@ -4,7 +4,7 @@
 
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain.
 
-**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/p7088MR7_6g (2:34)
+**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/0lFxa8ILPks (2:34)
 
 ## The problem
 
@@ -36,6 +36,7 @@ Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 3
 ```sh
 make test           # contract logic, 533 real attestations through the compiled verifier, 67,140 tampered copies
 make measure        # writes numbers.json, where every number here comes from
+node scripts/replay.mjs   # replays the 502 real builds as upgrades (testnet simulation, about 2 minutes)
 ```
 
 ## What you can try on the site
@@ -88,7 +89,7 @@ The [verifier](contracts/verifier/src/lib.rs) uses Soroban's SHA-256 and secp256
 
 GitHub's proof alone does not stop someone who pushes a release from a hacked laptop. So each release is staged and needs a second, independent key, the guardian. A team that releases from a protected main branch can pin that branch and skip the guardian ("strict mode").
 
-The demo fleet uses CAP-85 (Protocol 28): 200 contracts point at one executable, so one checked upgrade covers all of them.
+The demo fleet uses CAP-85 (Protocol 28): 200 contracts point at one executable, so one checked upgrade covers all of them (close to the hackathon's own idea "One update, whole fleet").
 
 SEP-55 uses the same GitHub proofs so explorers can show where a contract came from after it is deployed. Provenance Lock makes the proof a condition of the upgrade itself. More: [docs/DESIGN.md](docs/DESIGN.md).
 

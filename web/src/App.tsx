@@ -245,7 +245,7 @@ function Strict({ s }: { s: State | null }) {
   return (
     <section className="panel" id="strict">
       <h2>Strict mode: merged code only, no guardian needed</h2>
-      <p className="sub">Pin the protected main branch instead of release tags. The contract then refuses any build that did not come from exactly <code>refs/heads/main</code>, and orders builds by the time Sigstore's log signed them. Shown with real recorded GitHub-hosted attestations of two public projects (this account's GitHub Actions are billing-locked).</p>
+      <p className="sub">Pin the protected main branch instead of release tags. The contract then refuses any build that did not come from exactly <code>refs/heads/main</code>, and orders builds by the time Sigstore's log signed them. Shown with real recorded GitHub-hosted attestations of two public projects (this GitHub account cannot start hosted runners, so the demo's own releases are not used here).</p>
       <div className="attacks">
         {r && <div className="result good"><b>RedStone's price-feed adapter</b><p>Newer main build installed; the older build refused (Downgrade); RedStone's sibling price-feed contract refused (WrongArtifact).</p><div className="links">{T(r.upgrade.tx, 'Installed')}{r.older && T(r.older.tx, 'Older: refused')}{r.sibling && T(r.sibling.tx, 'Sibling: refused')}</div></div>}
         {h && <div className="result good"><b>fnando/stellar-hello</b><p>Same workflow, built from main and from tags. Main build installed; a genuine tag build refused (WrongRef).</p><div className="links">{T(h.upgrade.tx, 'Installed')}{h.tag_build && T(h.tag_build.tx, 'Tag build: refused')}{h.older && T(h.older.tx, 'Older: refused')}</div></div>}
@@ -621,7 +621,7 @@ export function App() {
             {s.log.map((l) => (
               <li key={l.at + l.kind}>
                 <span>{new Date(l.at).toLocaleTimeString()}</span>
-                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : l.kind === 'insider' ? 'Hacked-laptop release, never approved' : `Refused: ${NAMES[l.error ?? ''] ?? l.error ?? l.kind}`}</span>
+                <span>{l.kind === 'release' ? `Installed ${l.tag}` : l.kind === 'policy' ? 'Rule change, cancelled' : l.kind === 'insider' || l.kind === 'legacy-insider' ? 'Hacked-laptop release, never approved' : l.ok && l.kind === 'legacy-upgrade' ? `Upgraded the ordinary contract${l.tag ? ` to ${l.tag}` : ''}` : l.ok && l.kind === 'legacy-fee' ? 'Fee changed: an allowed everyday call' : `Refused: ${NAMES[l.error ?? ''] ?? l.error ?? l.kind}`}</span>
                 <Tx s={s} hash={l.tx} label="tx" />
               </li>
             ))}

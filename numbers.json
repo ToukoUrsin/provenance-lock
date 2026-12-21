@@ -1,5 +1,5 @@
 {
-  "measured_at": "2026-12-14T21:55:39.996Z",
+  "measured_at": "2026-12-21T23:34:33.783Z",
   "bundles": {
     "total": 533,
     "verified": 533,
@@ -26,11 +26,11 @@
     "of": 533
   },
   "cost": {
-    "wasm_bytes": 22441,
-    "cpu_median": 48861840,
-    "cpu_p95": 50620607,
-    "cpu_max": 52247713,
-    "memory_bytes_max": 1314162,
+    "wasm_bytes": 22848,
+    "cpu_median": 48880465,
+    "cpu_p95": 50639368,
+    "cpu_max": 52266582,
+    "memory_bytes_max": 1315223,
     "tx_max_instructions": 400000000,
     "limit_share_median": 12.2,
     "limit_share_max": 13.1
@@ -45,21 +45,21 @@
         "repo": "0xDanomite/alloy-stellar",
         "release": "v0.5.0",
         "asset": "alloy-timelock_v0.5.0.wasm",
-        "source_ref": "refs/tags/v0.4.0"
+        "source_ref": "refs/tags/v0.5.0"
       },
       {
         "wasm": "32677e1a2abdbfb57c0f2da513aeed864aa081d604b192cde062f859ff4c446d",
         "repo": "0xDanomite/alloy-stellar",
         "release": "v0.2.0",
         "asset": "alloy-fund_v0.1.0.wasm",
-        "source_ref": "refs/tags/v0.1.0"
+        "source_ref": "refs/tags/v0.2.0"
       },
       {
         "wasm": "4259665f7abb388e3a9476e41d4715de37899d85925b09d9e617963867f167d2",
         "repo": "0xDanomite/alloy-stellar",
         "release": "v0.5.0",
         "asset": "alloy-platform_v0.5.0.wasm",
-        "source_ref": "refs/tags/v0.1.0"
+        "source_ref": "refs/tags/v0.5.0"
       },
       {
         "wasm": "90ca8cb45724479ff2f6e29e6eb8a640dadf1267b15b826fcfc721d50d4c9e62",
@@ -73,14 +73,14 @@
         "repo": "0xDanomite/alloy-stellar",
         "release": "v0.5.0",
         "asset": "alloy-nav_v0.5.0.wasm",
-        "source_ref": "refs/tags/v0.2.0"
+        "source_ref": "refs/tags/v0.5.0"
       },
       {
         "wasm": "a85d6d53dfe894ef6483aad0613359584e5a78629c159cf3dbf53d74395a0404",
         "repo": "0xDanomite/alloy-stellar",
         "release": "v0.5.0",
         "asset": "alloy-fund-mainnet_v0.5.0.wasm",
-        "source_ref": "refs/tags/v0.4.0"
+        "source_ref": "refs/tags/v0.5.0"
       },
       {
         "wasm": "e783b595d4a15c50da44d3a701d2806b64987e01dd1cc041a1c04266efbcd422",
@@ -101,28 +101,28 @@
         "repo": "BLNT-Protocol/blnt-contracts-v3",
         "release": "v3.0.2_backstop_pkg2.0.0_cli28.1.0",
         "asset": "backstop_v2.0.0.wasm",
-        "source_ref": "refs/tags/v3.0.0"
+        "source_ref": "refs/tags/v3.0.2"
       },
       {
         "wasm": "0e4f8f45b94e6b0d017a496ac5620ad0e3f866533cf45acd2b070bedda1e7356",
         "repo": "BLNT-Protocol/blnt-contracts-v3",
         "release": "v3.0.2_pool_pkg2.0.0_cli28.1.0",
         "asset": "pool_v2.0.0.wasm",
-        "source_ref": "refs/tags/v3.0.1"
+        "source_ref": "refs/tags/v3.0.2"
       },
       {
         "wasm": "4fa7d99dee6fe99cad5d07a46ee39e437dc287e53e3ab1f3ccc0aacf7e6cd6c5",
         "repo": "BLNT-Protocol/blnt-contracts-v3",
         "release": "v3.0.2_emitter_emitter_pkg1.0.0_cli28.1.0",
         "asset": "emitter_v1.0.0.wasm",
-        "source_ref": "refs/tags/v3.0.0"
+        "source_ref": "refs/tags/v3.0.2"
       },
       {
         "wasm": "985d7eda4b610f28103edcb28faa52408169f455ac9a880c4a39f58ecc0c2135",
         "repo": "BLNT-Protocol/blnt-contracts-v3",
         "release": "v3.0.2_pool-factory_pkg2.0.0_cli28.1.0",
         "asset": "pool-factory_v2.0.0.wasm",
-        "source_ref": "refs/tags/v3.0.0"
+        "source_ref": "refs/tags/v3.0.2"
       },
       {
         "wasm": "a640ba6249ba89dd7527e6fb9b66b2a0d747721f1f7f3fbdf9c2ae723a5f970d",
@@ -178,7 +178,7 @@
         "repo": "DiegoPoveda01/local402",
         "release": "v0.1.1_contracts_fx-pay_cli27.0.0",
         "asset": "fx-pay_v0.1.1.wasm",
-        "source_ref": "refs/tags/v0.1.0"
+        "source_ref": "refs/tags/v0.1.1"
       },
       {
         "wasm": "2fa0a01f0d14b3a3aad4b65d98dbc4d388e4e6b18165404d270a168d477cc06f",
@@ -192,7 +192,7 @@
         "repo": "FredericRezeau/xray-games",
         "release": "v1.0.4_contracts_slicer_chain-slicer_cli22.8.1",
         "asset": "chain-slicer_v1.0.4.wasm",
-        "source_ref": "refs/tags/v1.0.3"
+        "source_ref": "refs/tags/v1.0.4"
       },
       {
         "wasm": "3b65f2f1d0bcafbfee1a870dbeab549655b3d596d4a44fd18083320f5b594c6f",
@@ -262,14 +262,14 @@
         "repo": "Matrixdock-RWA/RWA-Contracts",
         "release": "v0.1.0_xaum_stellar_minter_pkg0.0.0_cli25.1.0",
         "asset": "minter_v0.0.0.wasm",
-        "source_ref": "refs/tags/v0.1.0"
+        "source_ref": "refs/tags/v0.1.1"
       },
       {
         "wasm": "2f91a70d1a90673e280644e0489923858d135dab330fb5ef8e32e64029ecabdd",
         "repo": "Matrixdock-RWA/RWA-Contracts",
         "release": "v0.1.0_xaum_stellar_xaum_pkg0.0.0_cli25.1.0",
         "asset": "xaum_v0.0.0.wasm",
-        "source_ref": "refs/tags/v0.1.0"
+        "source_ref": "refs/tags/v0.1.1"
       },
       {
         "wasm": "1f9780ef608bb0b970fefbc532d2258d4603672e4ec3508449f8c53887221ed6",
@@ -367,7 +367,7 @@
         "repo": "pointgroup-labs/alula",
         "release": "v1.1.0_market_manager_cli27.0.0",
         "asset": "market_manager_v1.1.0.wasm",
-        "source_ref": "refs/tags/v1.0.0"
+        "source_ref": "refs/tags/v1.1.0"
       },
       {
         "wasm": "e0d9ea3087f81ae0d281495a3e7d0535cc8acb07a3bb83c621646de4d14e1edc",
@@ -714,10 +714,10 @@
   },
   "fleet": {
     "network": "testnet",
-    "contract": "CAGLTLOHRG72I3R46TAURWTQANQOCWKEBYFQETDMMXSVQ6BBBV2EGO5Q",
-    "verifier": "CASP5CMRIQINYC4XJGW3AXSNIOUP32YIEQ5TCKSO3R5NXOD3SODMRLRW",
+    "contract": "CAMCYU4NPUKPLYCRB6IKXYI6EIP3X3OKTTSGCMCF5WP6WUOUUPSP6ZOZ",
+    "verifier": "CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH",
     "members": 200,
-    "deployed_at": "2026-12-14T21:39:44.450Z"
+    "deployed_at": "2026-12-19T03:53:28.738Z"
   },
   "replay": {
     "verifier": "CCFZ7X7FH7C2KA4LKEGAMVDYJ4FMVUYFNAX7T4SV4HXQ7RQUBFBVZK3Z",
