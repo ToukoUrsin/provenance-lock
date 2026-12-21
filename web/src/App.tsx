@@ -104,7 +104,7 @@ function Result({ s, r }: { s: State | null; r: any }) {
     return (
       <div className="result wait">
         <b>Genuine build, never approved</b>
-        <p>GitHub really built and attested {r.tag}, so the fleet accepted it, but only as a staged upgrade. It cannot run until the guardian approves it: the thief tried to run it as soon as the {r.delay_ledgers}-ledger delay was over and the fleet refused (NotApproved). The guardian bot checked the release: {r.guardian?.reason} It vetoed. (Here the server runs the guardian with a testnet key; in real use it is a separate key and service. If the guardian is down, nothing installs.)</p>
+        <p>GitHub really built and signed {r.tag}, so the fleet staged it. Run without the guardian's approval, it was refused. Then the guardian vetoed it: {r.guardian?.reason}</p><p className="small muted">In this demo the server also holds the guardian key; in real use it is someone else's.</p>
         <div className="links"><Tx s={s} hash={r.staged?.tx} label="Staged" />{r.executed_without_approval?.tx && <Tx s={s} hash={r.executed_without_approval.tx} label="Run without approval: failed" />}<Tx s={s} hash={r.vetoed?.tx} label="Vetoed" /></div>
       </div>
     );
@@ -203,15 +203,15 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
         <div><span className="muted">Fee</span><b>{L.fee ?? '…'}</b></div>
         <div><span className="muted">Admin</span><a className="tx" href={`${s!.explorer}/contract/${L.account}`} target="_blank" rel="noreferrer">Provenance Account {short(L.account, 4)} ↗</a></div>
       </div>
+      <div className="answer">{busy.startsWith('legacy-') && <Progress />}{result && <LegacyResult s={s} r={result} />}</div>
       <div className="attacks">
         {buttons.map((b) => (
           <button key={b.kind} className="attack" onClick={() => run(b.kind)} disabled={!!busy || !s?.canAct}>
-            <b>{busy === b.kind ? <>Sending…<Elapsed /></> : b.title}</b>
+            <b>{busy === b.kind ? 'Sending…' : b.title}</b>
             <span>{b.detail}</span>
           </button>
         ))}
       </div>
-      {result && <LegacyResult s={s} r={result} />}
       {s?.reflector && (
         <div className="reflector">
           <b>A real project's release, locked as-is (our testnet copy)</b>
@@ -356,6 +356,11 @@ function OwnLock({ s }: { s: State | null }) {
             <div><span className="muted">Runs</span><b>v{info?.version ?? sess.version}</b></div>
             <div><span className="muted">Admin</span><a className="tx" href={`${s?.explorer}/contract/${sess.account}`} target="_blank" rel="noreferrer">your Provenance Account {short(sess.account, 4)} ↗</a></div>
           </div>
+          <div className="answer">
+            {signing.length > 0 && <p className="sub small">Your browser signed: {signing.map((w, i) => <span key={i} className="code">{w.replace(/^(C\w{4})\w+(\w{4})/, '$1…$2')} </span>)}</p>}
+            {err && <div className="result bad"><b>Could not run</b><p>{err}</p></div>}
+            {res && <LegacyResult s={s} r={res} />}
+          </div>
           <div className="attacks">
             {buttons.map((b) => (
               <button key={b.kind} className="attack" onClick={() => go(b.kind)} disabled={!!busy}>
@@ -366,9 +371,7 @@ function OwnLock({ s }: { s: State | null }) {
           </div>
         </>
       )}
-      {signing.length > 0 && <p className="sub small">Your browser signed: {signing.map((w, i) => <span key={i} className="code">{w.replace(/^(C\w{4})\w+(\w{4})/, '$1…$2')} </span>)}</p>}
-      {err && <div className="result bad"><b>Could not run</b><p>{err}</p></div>}
-      {res && <LegacyResult s={s} r={res} />}
+      {!sess && err && <div className="result bad"><b>Could not run</b><p>{err}</p></div>}
     </section>
   );
 }
