@@ -4,5 +4,6 @@ node_modules
 web/dist
 .git
 deploy/keys.*.json
+deploy/local.json
 crates
 contracts

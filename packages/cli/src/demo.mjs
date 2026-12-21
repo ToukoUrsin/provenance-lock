@@ -59,7 +59,7 @@ export async function redeployFleet(/** @type {any} */ net, /** @type {any} */ a
   const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
   const fleet = await deploy(net, admin, st.wasm.fleet, [
     addressScVal(st.admin), addressScVal(st.guardian), addressScVal(st.verifier), policyScVal(policy), hashScVal(st.wasm['v1.0.0']),
-    bundleScVal(await bundleFor(st.demo_repo, st.wasm['v1.0.0'])), u32ScVal(st.delay_ledgers), u32ScVal(st.upgrade_delay ?? 0),
+    bundleScVal((await demoRelease(st.demo_repo, 'v1.0.0')).packed), u32ScVal(st.delay_ledgers), u32ScVal(st.upgrade_delay ?? 0),
   ]);
   const members = [];
   const stamp = Date.now();
@@ -113,6 +113,15 @@ async function rekorIndex(/** @type {any} */ packed) {
 export const knownReleases = (/** @type {string} */ repo) => [...fixByRelease.keys()].filter((k) => k.startsWith(repo + '@')).map((k) => k.slice(repo.length + 1));
 if (existsSync(FIX)) for (const n of readdirSync(FIX)) {
   try { const j = JSON.parse(readFileSync(new URL(n, FIX), 'utf8')); const k = `${j.repo}@${j.release}`; if (!fixByRelease.has(k)) fixByRelease.set(k, j); } catch {}
+}
+
+/**
+ * People type `v7.1.0`; some workflows name the release `v7.1.0_reflector-pulse-contract_cli28.1.0`.
+ * An exact name wins, else an attested release (from the fixtures) that starts with that version.
+ */
+export function matchTag(/** @type {string} */ repo, /** @type {string} */ tag) {
+  if (fixByRelease.has(`${repo}@${tag}`)) return tag;
+  return knownReleases(repo).sort().reverse().find((k) => k.startsWith(tag + '_')) ?? tag;
 }
 
 const relCache = new Map();
@@ -187,6 +196,8 @@ export async function attempt(/** @type {any} */ net, /** @type {any} */ admin, 
  */
 export function demo(net, admin, guardian, st, data) {
   const repo = st.demo_repo;
+  /** Tells the caller which step runs now (the site shows it while a visitor waits). */
+  const step = (/** @type {string} */ text) => data.onStep?.(text);
   const current = async () => versionOf(await read(net, st.fleet, 'version'));
   const nextRelease = async () => {
     const cur = (await current()).split('.').map(Number);
@@ -213,7 +224,9 @@ export function demo(net, admin, guardian, st, data) {
       const next = await nextRelease();
       if (!next) return { done: true, message: `All releases up to v${await current()} are installed.` };
       const { asset, packed } = next;
+      step(`Uploading ${next.tag}'s wasm`);
       await ensureWasm(net, admin, await asset.load());
+      step("The fleet checks GitHub's proof on-chain and stages the release");
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
       if (!r.ok) return { ok: false, tx: r.hash, explorer: r.explorer, tag: next.tag };
       let exec = null;
@@ -225,11 +238,13 @@ export function demo(net, admin, guardian, st, data) {
       }
       let approved = null;
       if (delay > 0) {
+        step('The guardian approves it on-chain');
         // Staged: the guardian approves on-chain (without it the upgrade never runs), the (short,
         // demo) delay passes, then anyone can run it.
         approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade')).catch(() => null);
         let s = await read(net, st.fleet, 'staged');
         if (!s?.approved) { approved = await submit(net, guardian, call(st.fleet, 'approve_upgrade')); s = await read(net, st.fleet, 'staged'); }
+        step(`Waiting ${delay} ledgers, then one transaction switches ${st.members.length} contracts`);
         await waitForLedger(s.ready_at);
         try { exec = await submit(net, admin, call(st.fleet, 'execute_upgrade')); }
         catch (e) { await waitForLedger(s.ready_at + 1); exec = await submit(net, admin, call(st.fleet, 'execute_upgrade')); }
@@ -244,6 +259,7 @@ export function demo(net, admin, guardian, st, data) {
       await clearStaged();
       if (!(st.upgrade_delay > 0)) return { kind: 'insider', skipped: true, message: 'This fleet has no upgrade delay.' };
       const tag = 'v99.0.0';
+      step('Staging v99.0.0, which GitHub really built and attested');
       const { asset, packed } = await demoRelease(repo, tag);
       await ensureWasm(net, admin, await asset.load());
       const r = await submit(net, admin, upgradeOp(st.fleet, asset.sha256, packed));
@@ -251,10 +267,12 @@ export function demo(net, admin, guardian, st, data) {
       const s = await read(net, st.fleet, 'staged').catch(() => null);
       let early = null;
       if (s) {
+        step('Running it without the guardian: the fleet should refuse');
         await waitForLedger(s.ready_at);
         const x = await submit(net, admin, call(st.fleet, 'execute_upgrade'), { sorobanData: failingUpgradeData(st) });
         early = { tx: x.hash, explorer: x.explorer, ok: x.ok, error: x.ok ? null : 'NotApproved' };
       }
+      step('The guardian reviews the commit and vetoes');
       const g = await review(repo, tag, snapRef);
       const v = g.approve ? null : await submit(net, guardian, call(st.fleet, 'veto_upgrade'));
       return { kind: 'insider', tag, staged: { tx: r.hash, explorer: r.explorer, ok: r.ok }, executed_without_approval: early, guardian: g, vetoed: v ? { tx: v.hash, explorer: v.explorer, ok: v.ok } : null, delay_ledgers: st.upgrade_delay };
@@ -274,6 +292,7 @@ export function demo(net, admin, guardian, st, data) {
     /** Dry run of the on-chain verifier on any public GitHub release (no transaction, no fee). */
     async verifyRelease(/** @type {string} */ r, /** @type {string} */ tag, /** @type {string=} */ assetName) {
       if (!/^[\w.-]+\/[\w.-]+$/.test(r)) throw Object.assign(new Error('Repository must look like owner/name.'), { status: 400 });
+      tag = matchTag(r, tag);
       const known = fixByRelease.get(`${r}@${tag}`) ?? (snap?.repo === r && snapByTag.get(tag) ? { repo: r, repo_id: st.demo_repo_id, release: tag, asset: 'vault.wasm', wasm_sha256: snapByTag.get(tag).sha256, packed: snapByTag.get(tag).packed } : null);
       if (known) return this.verifyPacked(r, known.repo_id, tag, known.asset, known.wasm_sha256, packedFromJson(known.packed));
       const rel = await gh(`/repos/${r}/releases/tags/${encodeURIComponent(tag)}`);

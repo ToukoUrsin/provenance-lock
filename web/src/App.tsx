@@ -11,6 +11,21 @@ function Elapsed({ hint }: { hint?: string }) {
   return <>{` ${Math.round((Date.now() - t0) / 1000)} s`}{hint ? ` · ${hint}` : ''}</>;
 }
 
+/** The step the server is on (stage, approve, wait, switch), polled while an action runs. */
+function Progress() {
+  const [step, setStep] = useState('');
+  useEffect(() => {
+    let on = true;
+    const poll = async () => {
+      try { const j = await (await fetch('/api/progress')).json(); if (on) setStep(j.step ?? ''); } catch { /* keep the last step */ }
+    };
+    poll();
+    const id = setInterval(poll, 1500);
+    return () => { on = false; clearInterval(id); };
+  }, []);
+  return <p className="progress" role="status"><span className="spin" />{step || 'Sending a real testnet transaction'}<span className="muted"><Elapsed /></span></p>;
+}
+
 type Attack = { kind: string; title: string; detail: (s: State | null) => string };
 const ATTACKS: Attack[] = [
   { kind: 'backdoor', title: 'Install my backdoor', detail: () => 'A build from your laptop with an extra withdraw_all function.' },
@@ -46,9 +61,9 @@ function Fleet({ s, flip }: { s: State | null; flip: { from: string; to: string;
   return (
     <div className="fleet" aria-label={`${n} contracts`}>
       {Array.from({ length: n }, (_, i) => {
-        const col = i % 20;
-        const row = Math.floor(i / 20);
-        const delay = (col + row) * 55;
+        const col = i % 40;
+        const row = Math.floor(i / 40);
+        const delay = (col + row) * 35;
         let v = s?.version ?? '';
         let old = false;
         if (flip) {
@@ -412,6 +427,7 @@ function Check() {
             : !r.found ? <><b>No such contract</b><p>Nothing at that address on {r.network}.</p></>
             : r.kind === 'fleet-member' ? <><b>Demo fleet member</b><p>Runs the fleet's shared code: {r.attestation.repo} {r.attestation.release}, built by GitHub Actions.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
             : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs {r.kind === 'external-ref' ? "another contract's shared code (CAP-85)" : 'a built-in executable'}.</p></>
+            : r.role ? <><b>Part of this demo</b><p>This is {r.role}, built from this project's own repository. Its members run attested releases: check one of the squares at the top.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
             : r.attestation ? <><b>Built by GitHub Actions</b><p>{r.attestation.repo}, release {r.attestation.release}. It could sit behind a Provenance Lock today.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
             : <><b>Not in our index of attested builds</b><p>This looks the wasm up in the {r.indexSize} attested Soroban builds our census found on GitHub (plus the demo's releases). It is a lookup, not an on-chain check: a build outside the index may still be attested. To run the real on-chain check on any release, use "Verify any release" above.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
         </div>
@@ -477,7 +493,7 @@ export function App() {
   const nums = s?.numbers ?? {};
   const facts = useMemo(
     () => [
-      { n: nums.bundles?.verified && nums.bundles?.total ? `${nums.bundles.verified} of ${nums.bundles.total}` : '…', l: `real GitHub attestations from ${nums.bundles?.repos ?? '…'} Stellar projects verify on-chain` },
+      { n: nums.bundles?.outside ? `${nums.bundles.outside} of ${nums.bundles.outside}` : '…', l: `real build proofs from ${nums.bundles?.outside_repos ?? '…'} other Stellar projects pass the compiled verifier` },
       { n: nums.fuzz?.rejected ? nums.fuzz.rejected.toLocaleString('en-US') : '…', l: 'tampered copies tried, every one refused' },
       { n: nums.cost?.limit_share_median ? `${nums.cost.limit_share_median}%` : '…', l: "of one transaction's compute budget per check (median)" },
       { n: nums.census?.attested_live ?? '…', l: 'attested builds already uploaded to mainnet' },
@@ -495,11 +511,10 @@ export function App() {
       <section className="hero">
         <h1>Steal the admin key.<br />Still can't change the code.</h1>
         <p className="lede">
-          These {s?.members.length ?? 200} Stellar contracts share one piece of code. It only changes to a build that GitHub Actions made from a tagged release of one repository. The contract checks GitHub's proof itself.
+          On Stellar, whoever holds a contract's admin key can replace its code. Provenance Lock makes the contract also ask for GitHub's signed proof that the new code was built from your team's own release, and check it on-chain.
         </p>
         <div className={`stage ${stamp ? 'stamped' : ''}`}>
           <Fleet s={s} flip={flip} />
-        <p className="sub small">Each square is a member contract. Members run the fleet's executable by reference (CAP-85), so stellar.expert may show an older wasm for a member until it next changes state; Check a contract below reads the live code.</p>
           {stamp ? <div className="stamp" key={stamp}>Refused</div> : null}
         </div>
         <div className="seal">
@@ -508,7 +523,7 @@ export function App() {
               <span className="pill">Running {s.installed.tag}</span>
               <span>built by GitHub Actions from <a href={`https://github.com/${s.demoRepo}`} target="_blank" rel="noreferrer">{s.demoRepo}</a></span>
               {s.installed.commit && <a className="code" href={`https://github.com/${s.demoRepo}/commit/${s.installed.commit}`} target="_blank" rel="noreferrer">commit {s.installed.commit.slice(0, 7)}</a>}
-              <span className="muted">All {s.pointing} contracts, live on testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet ↗</a></span>
+              <span className="muted">{s.pointing} contracts, one shared code, live on testnet · <a href={`${s.explorer}/contract/${s.fleet}`} target="_blank" rel="noreferrer">fleet ↗</a></span>
             </>
           ) : (
             <span className="muted">{err ? `Testnet is slow to answer: ${err}` : 'Reading the fleet from Stellar testnet…'}</span>
@@ -518,30 +533,34 @@ export function App() {
 
       <section id="try" className="panel">
         <h2>You have the admin key. Try.</h2>
-        <p className="sub">Each button sends a real testnet transaction signed with the fleet's admin key. None of them may change the code.</p>
+        <p className="sub">Each square above is a live contract. Each button sends a real testnet transaction signed with their admin key.</p>
+        <div className="answer">
+          {busy && ATTACKS.some((a) => a.kind === busy) && <Progress />}
+          {result && <Result s={s} r={result} />}
+        </div>
         <div className="attacks">
           {ATTACKS.map((a) => (
             <button key={a.kind} className="attack" onClick={() => run(a.kind)} disabled={!!busy || (s ? !s.canAct : false)}>
-              <b>{busy === a.kind ? ((s as any)?.queued > 1 ? `Waiting behind ${(s as any).queued - 1} other visitor action(s)…` : <>Sending…<Elapsed hint={a.kind === 'release' ? 'stage, guardian approval, install: about a minute' : 'real testnet transactions: 20-60 s'} /></>) : a.title}</b>
+              <b>{busy === a.kind ? ((s as any)?.queued > 1 ? `Waiting behind ${(s as any).queued - 1} other visitor action(s)…` : 'Sending…') : a.title}</b>
               <span>{a.detail(s)}</span>
             </button>
           ))}
         </div>
-        {result && <Result s={s} r={result} />}
       </section>
 
       <section className="panel">
         <h2>The real way in</h2>
         <p className="sub">Tag a release. GitHub builds it and signs what it built. The fleet checks that proof, the guardian approves it on-chain, and after {s?.upgradeDelay ?? 2} ledgers one transaction switches all {s?.members.length ?? 200} contracts.</p>
         <button className="primary" onClick={() => run('release')} disabled={!!busy || !s?.next || !s?.canAct}>
-          {busy === 'release' ? 'Staging, guardian approval, 2-ledger wait, switch… (about 30-45 s)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
+          {busy === 'release' ? 'Installing… (about a minute)' : s?.next ? `Install ${s.next}` : 'All releases installed'}
         </button>
+        {busy === 'release' && <Progress />}
         {rel && (rel.error ? <div className="result bad"><b>Could not install</b><p>{rel.error}</p></div> : <Release s={s} r={rel} />)}
       </section>
 
-      <Legacy s={s} busy={busy} run={run} result={lres} />
       <TwoVaults s={s} />
       <OwnLock s={s} />
+      <Legacy s={s} busy={busy} run={run} result={lres} />
       <Strict s={s} />
 
       <section className="panel facts">
@@ -557,7 +576,7 @@ export function App() {
       {nums.census?.live?.length > 0 && (
         <section className="panel">
           <h2>Who can lock their upgrades today</h2>
-          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds run on Stellar mainnet. Their release process already makes the proof; where a contract's upgrade is admin-gated, a Provenance Account as admin locks it without a code change.</p>
+          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds are uploaded to Stellar mainnet. They are not users of this project. Their release process already makes the proof; where a contract's upgrade is admin-gated, a Provenance Account as admin locks it without a code change.</p>
           <ul className="teams">
             {Object.entries((nums.census.live as { repo: string }[]).reduce((m: Record<string, number>, l) => ((m[l.repo] = (m[l.repo] ?? 0) + 1), m), {}))
               .sort((a, b) => b[1] - a[1])

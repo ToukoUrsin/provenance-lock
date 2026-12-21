@@ -10,11 +10,11 @@ import { xdr, Address, StrKey } from '@stellar/stellar-sdk';
 import { network, Keypair, read, ledgerEntriesRaw, instanceExecutable } from '../packages/cli/src/index.mjs';
 import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot, knownReleases } from '../packages/cli/src/demo.mjs';
 import { review } from '../packages/cli/src/guardian.mjs';
-import { legacyDemo, rulesScVal } from '../packages/cli/src/account.mjs';
-import { deploy, friendbot } from '../packages/cli/src/soroban.mjs';
+import { legacyDemo, deployAccount } from '../packages/cli/src/account.mjs';
+import { friendbot } from '../packages/cli/src/soroban.mjs';
 
 const ROOT = new URL('../', import.meta.url);
-let st = JSON.parse(await readFile(new URL('deploy/testnet.json', ROOT), 'utf8'));
+let st = JSON.parse(await readFile(new URL(process.env.DEPLOY_FILE ?? 'deploy/testnet.json', ROOT), 'utf8'));
 const numbers = existsSync(new URL('numbers.json', ROOT).pathname) ? JSON.parse(await readFile(new URL('numbers.json', ROOT), 'utf8')) : {};
 const net = network('testnet');
 const mainnet = network('mainnet');
@@ -35,7 +35,9 @@ async function loadIndex() {
 }
 
 const keys = { admin: process.env.ADMIN_SECRET, guardian: process.env.GUARDIAN_SECRET };
-const makeLive = () => (keys.admin && keys.guardian ? demo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st, { foreign }) : null);
+const makeLive = () => (keys.admin && keys.guardian ? demo(net, Keypair.fromSecret(/** @type {string} */ (keys.admin)), Keypair.fromSecret(/** @type {string} */ (keys.guardian)), st, { foreign, onStep: (/** @type {string} */ text) => { step = text; } }) : null);
+/** What the running action is doing right now, for /api/progress. */
+let step = '';
 /** @type {any} */
 let live = null;
 let resetting = false;
@@ -54,10 +56,9 @@ function resetWhenDone() {
     .finally(() => (resetting = false));
 }
 
-// One signed transaction at a time (the admin account's sequence number), short per-IP cooldown.
+// One signed transaction at a time (the admin account's sequence number).
 let chain = Promise.resolve();
 let queued = 0;
-const lastByIp = new Map();
 const log = [];
 /** Rejects after ms (a stuck RPC or GitHub call must never freeze the queue). */
 const within = (/** @type {Promise<any>} */ p, /** @type {number} */ ms, /** @type {string} */ what) =>
@@ -66,7 +67,7 @@ const within = (/** @type {Promise<any>} */ p, /** @type {number} */ ms, /** @ty
 function serial(/** @type {() => Promise<any>} */ fn) {
   if (queued >= 10) return Promise.reject(Object.assign(new Error('Busy: ten transactions are already waiting. Try again in a minute.'), { status: 429 }));
   queued++;
-  const run = () => within(fn(), 150000, 'The transaction');
+  const run = () => { step = ''; return within(fn(), 150000, 'The transaction'); };
   const p = chain.then(run, run);
   chain = p.catch(() => {}).finally(() => queued--);
   return p;
@@ -172,7 +173,8 @@ async function check(/** @type {string} */ id, /** @type {string} */ which) {
     const v = versionOf(await read(net, st.fleet, 'version'));
     return { id, network: which, found: true, kind: 'fleet-member', fleet: st.fleet, wasm: cur, attestation: { repo: st.demo_repo, release: `v${v}`, asset: 'vault.wasm' }, indexSize: index.size };
   }
-  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
+  const role = which === 'testnet' ? { [st.fleet]: 'the demo fleet contract, which holds the lock for its members', [st.verifier]: 'the shared verifier contract' }[id] : undefined;
+  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', role: role ?? null, wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
   return { id, network: which, found: true, kind: exe.kind };
 }
 
@@ -244,18 +246,14 @@ async function ownNew(/** @type {string} */ pubHex, /** @type {string} */ ip) {
   ownByIp.set(ip, [...mine, Date.now()]); ownHour.n++;
   const feeKp = Keypair.random();
   await friendbot(net, feeKp.publicKey());
-  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
-  const account = await deploy(net, feeKp, st.wasm.account, [xdr.ScVal.scvBytes(Buffer.from(pubHex, 'hex')), new Address(st.guardian).toScVal(), new Address(st.verifier).toScVal(), rulesScVal(policy, ['upgrade'], ['set_fee'], 2, 17280)]);
-  const vault = await deploy(net, feeKp, /** @type {string} */ (OWN_V2()), [new Address(account.contractId).toScVal()]);
+  const { account, contract, txs } = await deployAccount(net, feeKp, st, Buffer.from(pubHex, 'hex'), /** @type {string} */ (OWN_V2()));
   const id = Buffer.from(Keypair.random().rawPublicKey()).toString('hex').slice(0, 24);
-  const sst = { ...st, legacy: { account: account.contractId, contract: vault.contractId, delay: 2 } };
+  const sst = { ...st, legacy: { account, contract, delay: 2 } };
   const s = { id, st: sst, feeKp, queue: [], waiter: null, pending: null, busy: false, at: Date.now() };
   own.set(id, s);
   for (const [k, v] of own) if (Date.now() - v.at > 3 * 3600000) own.delete(k);
-  return { id, account: account.contractId, contract: vault.contractId, txs: { account: account.hash, contract: vault.hash }, owner: pubHex, version: '2.0.0' };
+  return { id, account, contract, txs, owner: pubHex, version: '2.0.0' };
 }
-const COOLDOWN_MS = 3000;
-const running = new Set();
 
 await loadIndex();
 
@@ -263,6 +261,7 @@ await loadIndex();
 export async function handle(/** @type {import('node:http').IncomingMessage} */ req, /** @type {import('node:http').ServerResponse} */ res, /** @type {URL} */ url) {
   try {
     if (url.pathname === '/api/state') return send(res, 200, await state());
+    if (url.pathname === '/api/progress') return send(res, 200, { step, queued });
     if (url.pathname === '/api/check') {
       const which = url.searchParams.get('network') ?? 'mainnet';
       if (which !== 'mainnet' && which !== 'testnet') return send(res, 400, { error: 'network must be mainnet or testnet' });
@@ -317,14 +316,10 @@ export async function handle(/** @type {import('node:http').IncomingMessage} */ 
       if (!fn && !(lfn && legacy)) return send(res, 400, { error: 'unknown action' });
       // Every request waits its turn in one queue (the admin account signs one transaction at a
       // time); nobody is turned away because someone else, or a shared IP, is mid-transaction.
-      const ip = String(req.headers['fly-client-ip'] ?? req.socket.remoteAddress);
-      const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]())).finally(() => lastByIp.set(ip, Date.now()));
-      // The shared fleet keeps its address: when every demo release is installed it stays on the last
-      // one, and visitors ship releases on their own contract ("Lock your own contract").
-      // The shared fleet keeps its address (README and explorer links stay valid): when every demo
-      // release is installed it stays on the last one, and visitors ship releases on their own contract.
+      const result = await serial(() => (lfn ? /** @type {any} */ (legacy)[lfn]() : live[fn]()));
+      // When every demo release is installed, a fresh fleet on v1.0.0 replaces this one.
       if (kind === 'release' && result.done) { result.message = `${result.message} A fresh fleet on v1.0.0 is being deployed (about two minutes); /api/state shows its address. Meanwhile ship releases on your own contract below.`; resetWhenDone(); }
-      log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: kind === 'policy' ? !!result.cancelled?.ok : kind === 'insider' ? !!result.vetoed?.ok : !!result.ok, tag: result.tag ?? null });
+      log.push({ at: new Date().toISOString(), kind, tx: (kind === 'insider' || kind === 'legacy-insider') ? (result.vetoed?.tx ?? result.staged?.tx) : (result.tx ?? result.proposed?.tx ?? result.staged?.tx), error: (kind === 'insider' || kind === 'legacy-insider') ? 'NotApproved' : (result.error ?? null), ok: !!result.ok, tag: result.tag ?? null });
       stateCache.at = 0;
       return send(res, 200, result);
     }

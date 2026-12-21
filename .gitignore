@@ -7,5 +7,6 @@ dist/
 .stellar/
 test_snapshots/
 deploy/keys.*.json
+deploy/local.json
 out/
 .ghtok

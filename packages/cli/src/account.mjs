@@ -16,7 +16,7 @@ async function accountErrorCode(/** @type {any} */ net, /** @type {string} */ h)
   } catch {}
   return null;
 }
-import { submit, contractErrorCode, call, hashScVal, bundleScVal, ledgerEntriesRaw, instanceExecutable, read, policyScVal } from './soroban.mjs';
+import { submit, contractErrorCode, call, hashScVal, bundleScVal, ledgerEntriesRaw, instanceExecutable, read, policyScVal, deploy } from './soroban.mjs';
 
 const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
 
@@ -92,6 +92,19 @@ export async function currentCode(/** @type {any} */ net, /** @type {string} */ 
 export function rulesScVal(/** @type {any} */ policy, /** @type {string[]} */ upgradeFns, /** @type {string[]} */ allowedFns, /** @type {number} */ delay, /** @type {number} */ rulesDelay) {
   const entries = { allowed_fns: xdr.ScVal.scvVec(allowedFns.map(sym)), delay: nativeToScVal(delay, { type: 'u32' }), policy: policyScVal(policy), rules_delay: nativeToScVal(rulesDelay, { type: 'u32' }), upgrade_fns: xdr.ScVal.scvVec(upgradeFns.map(sym)) };
   return xdr.ScVal.scvMap(Object.keys(entries).sort().map((k) => new xdr.ScMapEntry({ key: sym(k), val: /** @type {any} */ (entries)[k] })));
+}
+
+/**
+ * Deploys a Provenance Account owned by ownerPub and an ordinary upgradeable contract whose admin
+ * is that account. The policy is the fleet's; fees come from feeKp.
+ */
+export async function deployAccount(/** @type {any} */ net, /** @type {any} */ feeKp, /** @type {any} */ st, /** @type {Uint8Array} */ ownerPub, /** @type {string} */ contractWasm) {
+  const policy = { ...st.policy, rekorKey: Buffer.from(st.policy.rekorKey, 'hex'), ctLogKey: Buffer.from(st.policy.ctLogKey, 'hex'), fulcioKeyHash: Buffer.from(st.policy.fulcioKeyHash, 'hex') };
+  const account = await deploy(net, feeKp, st.wasm.account, [
+    xdr.ScVal.scvBytes(Buffer.from(ownerPub)), new Address(st.guardian).toScVal(), new Address(st.verifier).toScVal(), rulesScVal(policy, ['upgrade'], ['set_fee'], 2, 17280),
+  ]);
+  const contract = await deploy(net, feeKp, contractWasm, [new Address(account.contractId).toScVal()]);
+  return { account: account.contractId, contract: contract.contractId, txs: { account: account.hash, contract: contract.hash } };
 }
 
 /** The demo's actions against the ordinary contract whose admin is the account. */
