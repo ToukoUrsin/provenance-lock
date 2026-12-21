@@ -21,9 +21,21 @@ export function network(name = 'testnet') {
 
 /** Funds a testnet account through Friendbot unless it already exists. */
 export async function friendbot(/** @type {Net} */ net, /** @type {string} */ addr) {
-  if (await net.server.getAccount(addr).then(() => true, () => false)) return;
-  const r = await fetch(`${net.friendbot}?addr=${addr}`);
-  if (!r.ok) throw new Error(`friendbot ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const funded = () => net.server.getAccount(addr).then(() => true, () => false);
+  if (await funded()) return;
+  let last = '';
+  // Friendbot is a shared public service: it can be busy, and the RPC sees the new account a ledger later.
+  for (let i = 0; i < 4; i++) {
+    const r = await fetch(`${net.friendbot}?addr=${addr}`, { signal: AbortSignal.timeout(20000) }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
+    if (!r.ok) last = `friendbot ${r.status}: ${(await r.text()).slice(0, 200)}`;
+    for (let k = 0; k < 5; k++) {
+      if (await funded()) return;
+      if (!r.ok) break;
+      await new Promise((f) => setTimeout(f, 1500));
+    }
+    await new Promise((f) => setTimeout(f, 1500 * (i + 1)));
+  }
+  throw new Error(last || `friendbot did not fund ${addr}`);
 }
 
 const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
