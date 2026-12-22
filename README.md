@@ -63,7 +63,7 @@ node scripts/exposure.mjs # who can replace the code of the mainnet contracts ab
 
 A [Provenance Account](contracts/provenance-account/src/lib.rs) becomes your contract's admin. It signs an upgrade only for a build with GitHub's proof from your repository, after a waiting time and with the approval of a second key, the guardian. Your contract's code does not change.
 
-Try it on testnet first. `practice` makes two test keys and an ordinary upgradeable contract (an older build of RedStone's price-feed adapter, which has newer releases with GitHub's proof), and prints the `lock` command for it. No accounts, tokens or variables needed.
+Try it on testnet first. `practice` makes two test keys and an ordinary upgradeable contract (an older build of RedStone's price-feed adapter, which has newer releases with GitHub's proof), and prints the `lock` command for it. No accounts, tokens or variables needed; from a fresh clone these seven commands took 60 seconds, on [CBKWDJUW…](https://stellar.expert/explorer/testnet/contract/CBKWDJUWNE3LQV7BRPNTUW7S67ZZOR4ICACIXWWWRSBCGRCHMPPHQOLZ). RedStone is not involved in this project.
 
 ```sh
 npx provenance-lock practice
@@ -77,12 +77,12 @@ npx provenance-lock upgrade
 
 | Command | Who signs | What happens | Example |
 |---|---|---|---|
-| `lock` | today's admin | reads your newest release and its proof, creates an account with exactly those rules (repository, tag or branch, workflow, GitHub-hosted runner, file name). Your contract is not touched | @@lock |
-| `handover` | today's admin | checks that the account would accept your release, makes it the admin, then simulates an upgrade to confirm that only the account can sign one | @@handover |
-| `attack` | today's admin | signs an upgrade to other code with the real key: refused, `#31` | @@attack |
-| `stage` | owner | puts a release and its proof on-chain; the verifier checks it | @@stage |
-| `approve` or `veto` | guardian | checks on GitHub that the commit is merged, then answers on-chain | @@approve |
-| `upgrade` | owner | installs the approved release | @@upgrade |
+| `lock` | today's admin | reads your newest release and its proof, creates an account with exactly those rules (repository, tag or branch, workflow, GitHub-hosted runner, file name). Your contract is not touched | [CBVDOZ5T…](https://stellar.expert/explorer/testnet/contract/CBVDOZ5TY3L5QITYT77CCJKKIWQ5HCCSSXWBYUY4VXKIRYZZDKCKLZ4U) |
+| `handover` | today's admin | checks that the account would accept your release, makes it the admin, then simulates an upgrade to confirm that only the account can sign one | [eabc07e7…](https://stellar.expert/explorer/testnet/tx/eabc07e70c3f921cfe989dd1512859c871996bf789065d4989687cf169b8f61f) |
+| `attack` | today's admin | signs an upgrade to other code with the real key: refused, `#31` | [d415684d…](https://stellar.expert/explorer/testnet/tx/d415684d92d051f1cc7a4168932242406b02d2414724f3f5212105470a22b216) |
+| `stage` | owner | puts a release and its proof on-chain; the verifier checks it | [dbf8ffda…](https://stellar.expert/explorer/testnet/tx/dbf8ffda51673b5857c53ac94f064ae430768e69c25e0cd43d9762dd6dc60a25) |
+| `approve` or `veto` | guardian | checks on GitHub that the commit is merged, then answers on-chain | [6cf7ea84…](https://stellar.expert/explorer/testnet/tx/6cf7ea840e3a15d064601cdc0d3b3f8c23ad6e04c37013866ca81dd3df9410f2) |
+| `upgrade` | owner | installs the approved release | [4c055ea4…](https://stellar.expert/explorer/testnet/tx/4c055ea442abb30c21e7ffaf733f3b658b29353400f92aaf2cf303856ced9039) |
 
 For your own contract, put the admin's key in `STELLAR_SECRET` and add:
 
