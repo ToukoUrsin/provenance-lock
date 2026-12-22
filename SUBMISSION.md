@@ -7,7 +7,7 @@ It is for teams with an upgradeable contract on Stellar: lending pools, oracles,
 - Try it: https://hk-stellar-hacks-full-orb.fly.dev (200 live testnet contracts, no wallet needed)
 - Film: https://youtu.be/0lFxa8ILPks (2:34)
 - Code: https://github.com/ToukoUrsin/provenance-lock
-- Run it yourself: `npm install && npm run demo` (Node 22.12+ only; about a minute)
+- Run it yourself: clone the repository, then `npm install && npm run demo` (Node 22.12+ only; about a minute)
 
 ## The problem
 
@@ -30,7 +30,7 @@ npx provenance-lock lock --contract C... --repo OWNER/REPO --guardian G...
 npx provenance-lock handover
 ```
 
-These work on testnet today. The first reads your newest release and its proof, and creates an account that accepts only builds like it. The second makes that account your contract's admin. Your code does not change, and your old admin key can no longer install anything alone.
+Run them inside a clone of the repository, after `npm install`; the package is not on npm. They work on testnet today. The first reads your newest release and its proof, and creates an account that accepts only builds like it. The second makes that account your contract's admin. Your code does not change, and your old admin key can no longer install anything alone.
 
 The site shows the plan and the command for any contract you paste in. For PYUSD's admin contract, SolvBTC, deJTRSY and deJAAA we also made new contracts from exactly their mainnet code on a local test network and locked them: a backdoor signed with the admin key was refused, and an approved release installed. In a second count, 62 of 95 one-signer contracts could be locked as they are.
 
@@ -56,6 +56,8 @@ You can also hold the key yourself: your browser makes it, you get your own lock
 - **Releasing:** tag as usual, with GitHub's attestation step in the workflow. Then `stage`, the guardian's `approve`, and `upgrade`.
 
 ## What is new for Stellar
+
+More signers decide who may approve an upgrade. This decides what they can approve: only code with a proof that the team's own release built it.
 
 SEP-55 uses these GitHub proofs so an explorer can show where deployed code came from. Here the contract itself checks the proof before its code can change: the certificate log's signature, the signed build statement, the Rekor inclusion proof and checkpoint, the repository, the workflow and the version. It uses Soroban's SHA-256 and secp256r1 host functions and takes about 12% of one transaction's CPU limit. The 200 contracts share one executable through CAP-85 from this year's Protocol 28, close to the Ideas tab's "One update, whole fleet".
 

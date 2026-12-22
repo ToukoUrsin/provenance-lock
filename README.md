@@ -61,6 +61,8 @@ node scripts/exposure.mjs # who can replace the code of the mainnet contracts ab
 
 ## Lock a contract you already run
 
+Run these commands inside this clone, after `npm install`. The package is not published on npm, so `npx provenance-lock` anywhere else would not be ours.
+
 A [Provenance Account](contracts/provenance-account/src/lib.rs) becomes your contract's admin. It signs an upgrade only for a build with GitHub's proof from your repository, after a waiting time and with the approval of a second key, the guardian. Your contract's code does not change.
 
 Try it on testnet first. `practice` makes two test keys and an ordinary upgradeable contract (an older build of RedStone's price-feed adapter, which has newer releases with GitHub's proof), and prints the `lock` command for it. No accounts, tokens or variables needed; from a fresh clone these seven commands took 60 seconds, on [CBKWDJUW…](https://stellar.expert/explorer/testnet/contract/CBKWDJUWNE3LQV7BRPNTUW7S67ZZOR4ICACIXWWWRSBCGRCHMPPHQOLZ). RedStone is not involved in this project.
