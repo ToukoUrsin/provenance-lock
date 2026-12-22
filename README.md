@@ -4,7 +4,7 @@
 
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain. A contract you already run can be locked from the command line, without changing its code: [how](#lock-a-contract-you-already-run).
 
-**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/0lFxa8ILPks (2:34)
+**Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/fjSuovUb8Aw (3:13)
 
 ## Who can replace the code of live contracts?
 
