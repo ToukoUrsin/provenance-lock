@@ -1,7 +1,7 @@
 // @ts-check
 /** Stellar RPC helpers: contract calls, wasm upload, deploy, and Provenance Lock argument types. */
 import {
-  rpc, Keypair, Networks, TransactionBuilder, Operation, Contract, xdr, nativeToScVal, scValToNative, Address, BASE_FEE,
+  rpc, Keypair, Networks, TransactionBuilder, Operation, Contract, xdr, nativeToScVal, scValToNative, Address, BASE_FEE, Transaction, FeeBumpTransaction, SorobanDataBuilder,
 } from '@stellar/stellar-sdk';
 
 export const NETWORKS = {
@@ -118,11 +118,30 @@ export async function submit(net, signer, op, o = {}) {
   return p;
 }
 
+/** The most a plain transaction can offer: its fee is a 32-bit number of stroops (429 XLM). */
+const MAX_PLAIN_FEE = 4294967295;
+
+/**
+ * The same call wrapped in a fee bump, whose fee is a 64-bit number. Testnet needs it when its
+ * storage is over target: on 22 December 2026 one new account contract cost more than 429 XLM there.
+ */
+function feeBump(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {any} */ plain, /** @type {any} */ sim, /** @type {Keypair[]} */ signers = []) {
+  const data = (/** @type {string} */ fee) => new SorobanDataBuilder(sim.transactionData.build()).setResourceFee(fee);
+  // The builder refuses an inner transaction whose own fee does not fit, so it gets the resource fee afterwards.
+  const envelope = rpc.assembleTransaction(plain, { ...sim, minResourceFee: '0', transactionData: data('0') }).build().toEnvelope();
+  /** @type {any} */ (envelope).value.tx.ext = xdr.TransactionExt.sorobanData(data(sim.minResourceFee).build());
+  const inner = new Transaction(envelope, net.passphrase);
+  inner.sign(signer, ...signers);
+  return TransactionBuilder.buildFeeBumpTransaction(signer, BASE_FEE, inner, net.passphrase);
+}
+
 async function submitOnce(net, signer, op, o = {}) {
   const account = await net.server.getAccount(signer.publicKey());
   let tx = new TransactionBuilder(account, { fee: o.fee ?? BASE_FEE, networkPassphrase: net.passphrase }).addOperation(op).setTimeout(120);
   if (o.sorobanData) tx = tx.setSorobanData(o.sorobanData);
+  /** @type {any} */
   let built = tx.build();
+  let fee = Number(built.fee);
   let simError = null;
   if (!o.sorobanData) {
     const sim = await net.server.simulateTransaction(built);
@@ -132,11 +151,15 @@ async function submitOnce(net, signer, op, o = {}) {
       /** @type {any} */ (e).simulation = sim;
       throw e;
     }
-    built = rpc.assembleTransaction(built, sim).build();
+    fee += Number(sim.minResourceFee);
+    built = fee > MAX_PLAIN_FEE ? feeBump(net, signer, built, sim, o.signers) : rpc.assembleTransaction(built, sim).build();
   }
-  built.sign(signer, ...(o.signers ?? []));
+  built.sign(signer, ...(built instanceof FeeBumpTransaction ? [] : o.signers ?? []));
   const sent = await net.server.sendTransaction(built);
-  if (sent.status === 'ERROR') throw new Error(`send failed: ${sent.errorResult?.result().switch().name}`);
+  if (sent.status === 'ERROR') {
+    const why = /tx[A-Z][A-Za-z]+/.exec(JSON.stringify(sent.errorResult ?? ''))?.[0] ?? 'the network refused the transaction';
+    throw new Error(`send failed: ${why}${fee > 100e7 ? `. ${net.name} asks ${Math.round(fee / 1e7)} XLM for it: storage there is priced by how full the network is` : ''}`);
+  }
   if (sent.status === 'TRY_AGAIN_LATER') throw new Error('send failed: NOT_FOUND (try again later)');
   const res = await net.server.pollTransaction(sent.hash, { attempts: 40, sleepStrategy: () => 1500 });
   const out = { hash: sent.hash, status: res.status, ledger: /** @type {any} */ (res).ledger, explorer: `${net.explorer}/tx/${sent.hash}`, simError };
@@ -167,11 +190,7 @@ export async function simulate(/** @type {Net} */ net, /** @type {Keypair} */ si
 export const call = (/** @type {string} */ id, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ ...args) => new Contract(id).call(fn, ...args);
 
 export async function uploadWasm(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {Buffer} */ wasm) {
-  // Testnet sometimes prices storage so high that one upload costs more than a transaction may pay.
-  const r = await submit(net, signer, Operation.uploadContractWasm({ wasm })).catch((e) => {
-    const asked = /exceeds the maximum uint32 value .*Got (\d+)/.exec(String(e?.message));
-    throw asked ? new Error(`${net.name} asks ${Math.round(Number(asked[1]) / 1e7)} XLM to store this ${Math.round(wasm.length / 1024)} KB wasm right now, more than one transaction can pay. Try again later.`) : e;
-  });
+  const r = await submit(net, signer, Operation.uploadContractWasm({ wasm }));
   if (!r.ok) throw new Error(`upload failed ${r.hash}`);
   return { ...r, wasmHash: Buffer.from(r.value).toString('hex') };
 }

@@ -846,6 +846,30 @@
       "contract_decides": 72,
       "two_steps": 196,
       "no_answer": 52
+    },
+    "second_count": {
+      "checked_at": "2026-12-22T12:16:45.473Z",
+      "from": "2026-12-21T12:05:56Z",
+      "to": "2026-12-22T12:06:03Z",
+      "ledgers": [
+        66112674,
+        66129954
+      ],
+      "wasm_contracts": 938,
+      "cannot_change": 503,
+      "one_signer": 95,
+      "one_signer_builds": 50,
+      "one_signer_accounts": 37,
+      "one_signer_lockable": 62,
+      "one_signer_not_lockable": {
+        "upgrade takes more than the new code's hash and an address, which the lock cannot check.": 9,
+        "It has no call that hands its admin role to another address": 23,
+        "Its  role decides who upgrades, and we could not read who hands that role out.": 1
+      },
+      "several_signers": 33,
+      "contract_decides": 72,
+      "two_steps": 188,
+      "no_answer": 47
     }
   }
 }

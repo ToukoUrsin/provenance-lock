@@ -2,7 +2,7 @@
 
 **On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD, and of the SolvBTC, deJTRSY and deJAAA token contracts. Steal a key like that and you can install any code. Provenance Lock stops you.**
 
-It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain.
+It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain. A contract you already run can be locked from the command line, without changing its code: [how](#lock-a-contract-you-already-run).
 
 **Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/0lFxa8ILPks (2:34)
 
@@ -18,7 +18,9 @@ We simulated each contract's upgrade on mainnet with another project's code and 
 | deJAAA | 17.9 million | **one signer**, the same one | [CC64WBDG…](https://stellar.expert/explorer/public/contract/CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL), the token |
 | USDC, to compare | 421.8 million | 2 of 4 signers | [CCPLJV7A…](https://stellar.expert/explorer/public/contract/CCPLJV7AKKFIE4LXFVUWZXDI2HNLEC7U3CQHAMVDLYHQFGMGVTCR4D5W), USDC's admin contract |
 
-It is a common setup: of the 942 contracts with their own code that were active on mainnet in 24 hours, one signer can replace the code of **101** in one call.
+**All four can be locked as they are.** `provenance-lock lock --network mainnet --contract C...` finds the calls their admin would sign, by simulation on the live contract, and sends nothing. We then made new contracts from exactly the same code on a local test network and ran the lock on them: each hand-over worked, a backdoor signed with the admin key was refused, and an approved release installed ([deploy/live-code.json](deploy/live-code.json)).
+
+One signer is a common setup: of the 942 contracts with their own code that were active on mainnet in 24 hours, one signer can replace the code of **101** in one call. In a second count the same day it was 95 of 938, and the command found a way to lock 62 of those 95 as they are. Most of the others have no call that hands their admin role over, so they would need one ordinary upgrade first.
 
 This is what the network would accept, not a flaw or a theft. The chain cannot show how a key is kept: it may be split between people or held in secure hardware. None of these teams is involved in this project. Ask about any contract on the [site](https://hk-stellar-hacks-full-orb.fly.dev/#check), or run `node scripts/exposure.mjs C...`. The method and the full count are in [docs/EVIDENCE.md](docs/EVIDENCE.md#who-can-replace-the-code-of-live-mainnet-contracts).
 
@@ -50,11 +52,47 @@ npm run demo        # funds two keys with Friendbot, deploys a fleet and a locke
 Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 30.0.1; about 5 minutes on 8 cores):
 
 ```sh
+npm test            # the command line's decisions (a few seconds, no network)
 make test           # contract logic, 533 real attestations through the compiled verifier, 67,140 tampered copies
 make measure        # writes numbers.json, where every number here comes from
 node scripts/replay.mjs   # replays the 502 real builds as upgrades (testnet simulation, about 2 minutes)
 node scripts/exposure.mjs # who can replace the code of the mainnet contracts above (read-only, a minute; --census: about 10 minutes)
 ```
+
+## Lock a contract you already run
+
+A [Provenance Account](contracts/provenance-account/src/lib.rs) becomes your contract's admin. It signs an upgrade only for a build with GitHub's proof from your repository, after a waiting time and with the approval of a second key, the guardian. Your contract's code does not change.
+
+Try it on testnet first. `practice` makes two test keys and an ordinary upgradeable contract (an older build of RedStone's price-feed adapter, which has newer releases with GitHub's proof), and prints the `lock` command for it. No accounts, tokens or variables needed.
+
+```sh
+npx provenance-lock practice
+npx provenance-lock lock --contract C... --repo OWNER/REPO --guardian G...   # printed for you by practice
+npx provenance-lock handover
+npx provenance-lock attack
+npx provenance-lock stage
+npx provenance-lock approve
+npx provenance-lock upgrade
+```
+
+| Command | Who signs | What happens | Example |
+|---|---|---|---|
+| `lock` | today's admin | reads your newest release and its proof, creates an account with exactly those rules (repository, tag or branch, workflow, GitHub-hosted runner, file name). Your contract is not touched | @@lock |
+| `handover` | today's admin | checks that the account would accept your release, makes it the admin, then simulates an upgrade to confirm that only the account can sign one | @@handover |
+| `attack` | today's admin | signs an upgrade to other code with the real key: refused, `#31` | @@attack |
+| `stage` | owner | puts a release and its proof on-chain; the verifier checks it | @@stage |
+| `approve` or `veto` | guardian | checks on GitHub that the commit is merged, then answers on-chain | @@approve |
+| `upgrade` | owner | installs the approved release | @@upgrade |
+
+For your own contract, put the admin's key in `STELLAR_SECRET` and add:
+
+- `--allow set_fee,pause`: admin calls the owner's key may still make alone. Every other admin call is refused, and the command lists the ones you left out. Calls that could take the lock off are never accepted here.
+- `--artifact NAME`: which file, when your repository releases several contracts.
+- `--delay LEDGERS`: the waiting time before an upgrade (default 720, about an hour).
+
+`provenance-lock.json` keeps the addresses; commit it. `npx provenance-lock status` shows who can replace the code now. To leave the lock again, propose it with `allow --fns set_admin`: it waits about a day and needs the guardian.
+
+**On mainnet** `lock` prints the plan for any contract and sends nothing, because the contracts are not audited. The site shows the same plan and command under each answer.
 
 ## What you can try on the site
 
@@ -72,9 +110,9 @@ You get the fleet's admin key. Each button is a real transaction:
 
 Or press "Make my key and my contract": your browser makes the owner key, the server deploys a contract locked to it, and your own signature still cannot install the backdoor.
 
-## Use it
+## Use it in a new contract
 
-**In a new contract**, add one call to `upgrade` ([full example](contracts/locked-counter/src/lib.rs)):
+Add one call to `upgrade` ([full example](contracts/locked-counter/src/lib.rs)):
 
 ```rust
 pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
@@ -83,15 +121,11 @@ pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
 }
 ```
 
-**A contract that is already deployed** needs no code change. Make a [Provenance Account](contracts/provenance-account/src/lib.rs) its admin. The account's signature approves only an upgrade to an attested, guardian-approved release, plus a short list of everyday calls you choose. Shown on our own testnet deployment of Reflector's open-source price oracle: a backdoor was refused ([2bd4e7ac…](https://stellar.expert/explorer/testnet/tx/2bd4e7acf91f010ab9c634876274ed23ad7cb6adbfc94f0e7df08ff515a6c611)) and Reflector's real next release, v7.1.0, installed ([80c56dab…](https://stellar.expert/explorer/testnet/tx/80c56dabacaba7d50fa6e8ed61f9cbb330d2aa9f4816308aab81db511065daa1)). Reflector is not involved in this project.
-
 **To ship a release**, let your workflow run `actions/attest-build-provenance` on the wasm ([example workflow](examples/release.yml)), then:
 
 ```sh
-STELLAR_SECRET=S... node packages/cli/bin/provenance-lock.mjs upgrade --contract C... --repo OWNER/REPO --tag v1.2.0 --asset my_contract.wasm
+STELLAR_SECRET=S... npx provenance-lock upgrade --contract C... --repo OWNER/REPO --tag v1.2.0 --asset my_contract.wasm
 ```
-
-That command is for a contract with the one added call. For a Provenance Account the steps (deploy, stage, approve, upgrade) are functions in [packages/cli/src/account.mjs](packages/cli/src/account.mjs), as the demo uses them, plus the guardian bot in [scripts/guardian.mjs](scripts/guardian.mjs); there is no single command for them yet.
 
 The policy you set pins the repository id, the ref (`refs/tags/v`, or exactly `refs/heads/main`), the workflow, the runner type and the artifact name.
 
@@ -126,7 +160,8 @@ From [numbers.json](numbers.json):
 
 | | |
 |---|---|
-| Verifier | [CBFXKRLB…](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH) |
+| Verifier, used by the command line | [CBJMKHQY…](https://stellar.expert/explorer/testnet/contract/CBJMKHQYZ5EICXFZ67Q667R2AZFJNMKOLRTGYBE6PPPAHNT4WMO5M6CO) |
+| Verifier, used by the demo fleet (an earlier build: it matches the whole file name, not its start) | [CBFXKRLB…](https://stellar.expert/explorer/testnet/contract/CBFXKRLBFXXQ3LX63RFRJM75SD2TKJ5CJTIFDXE7SCTEIBXT6J5WMLQH) |
 | Demo fleet (200 members) | [CAMCYU4N…](https://stellar.expert/explorer/testnet/contract/CAMCYU4NPUKPLYCRB6IKXYI6EIP3X3OKTTSGCMCF5WP6WUOUUPSP6ZOZ) |
 | Provenance Account and its contract | [CDF5V667…](https://stellar.expert/explorer/testnet/contract/CDF5V667QR4ZBMJ3VPJ52EZYS7FIFMZQEEQVWL5B3X47W26XYXMQEA6U), [CCP7BXOU…](https://stellar.expert/explorer/testnet/contract/CCP7BXOU2SCAJLV67Y5SF2RHGHFVIVJE652MUYY5QCVXSMAUNWQR2KDB) |
 | Reflector's oracle, our copy | [CBJ2GK5B…](https://stellar.expert/explorer/testnet/contract/CBJ2GK5B2LD3EHJ6QOGT35P22DSQI6Z6CYPAOI4FHZH7SZBLKBBFX2MA) |
@@ -139,6 +174,8 @@ All ids are in [deploy/testnet.json](deploy/testnet.json); every transaction is 
 - Testnet only, not audited, and no team uses it yet.
 - It trusts GitHub, Fulcio and Rekor, and the workflow you pin. The Fulcio signature itself (P-384) is not re-checked; the certificate log's signature stands in for it.
 - It guards the code, not every admin power: calls on the allow-list still work with a stolen key.
+- A contract can be locked as it is only if it has a call that hands its admin role to another address and upgrades in one call. Reflector's live oracles have no such call; on our copy the account was made admin at setup.
+- If the guardian's key is lost, nothing can be upgraded any more. Use a multisig or a contract as the guardian.
 - Malicious code that is reviewed and merged passes.
 - In this demo one server holds both the admin and the guardian key, and our releases are built on a self-hosted runner because this GitHub account cannot start hosted ones. In real use the guardian is someone else's key and the policy pins `github-hosted`, as the Reflector and RedStone examples do.
 - Rekor v2 proofs are not supported yet; every GitHub proof we found uses v1.
@@ -150,7 +187,7 @@ All ids are in [deploy/testnet.json](deploy/testnet.json); every transaction is 
 | `crates/lock-core` | the verification itself, `no_std`: DER, JSON, Merkle, all checks |
 | `crates/provenance-lock` | the library your contract calls |
 | `contracts/` | verifier, fleet, Provenance Account, the one-call example, the demo's attacker builds |
-| `packages/cli` | the `provenance-lock` command and the Stellar and GitHub helpers |
+| `packages/cli` | the `provenance-lock` command: `plan.mjs` finds how a contract can be locked, `lock.mjs` runs the steps, `who.mjs` answers who can replace the code |
 | `web`, `scripts` | the demo site; deploy, measure, replay and guardian scripts |
 | `fixtures` | the 533 real proofs and Sigstore's public keys |
 

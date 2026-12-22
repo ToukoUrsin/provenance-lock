@@ -131,7 +131,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const before = JSON.parse(await readFile(file, 'utf8'));
     const done = args.includes('--census') ? await census() : before.exposure?.census;
     const numbers = JSON.parse(await readFile(file, 'utf8'));
-    numbers.exposure = { checked_at: new Date().toISOString(), named, census: done };
+    // The first count is the one the README and the film quote; a later one is kept beside it.
+    const first = numbers.exposure?.census;
+    numbers.exposure = first && args.includes('--census') ? { ...numbers.exposure, second_count: { checked_at: new Date().toISOString(), ...done } } : { checked_at: new Date().toISOString(), named, census: done, second_count: numbers.exposure?.second_count };
     await writeFile(file, JSON.stringify(numbers, null, 2) + '\n');
     if (done) console.log(JSON.stringify(done, null, 1));
   }
