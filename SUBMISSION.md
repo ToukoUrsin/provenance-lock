@@ -32,7 +32,7 @@ npx provenance-lock handover
 
 Run them inside a clone of the repository, after `npm install`; the package is not on npm. They work on testnet today. The first reads your newest release and its proof, and creates an account that accepts only builds like it. The second makes that account your contract's admin. Your code does not change, and your old admin key can no longer install anything alone.
 
-The site shows the plan and the command for any contract you paste in. For PYUSD's admin contract, SolvBTC, deJTRSY and deJAAA we also made new contracts from exactly their mainnet code on a local test network and locked them: a backdoor signed with the admin key was refused, and an approved release installed. In a second count, 62 of 95 one-signer contracts could be locked as they are.
+The site shows the plan and the command for any contract you paste in. For PYUSD's admin contract, SolvBTC, deJTRSY and deJAAA we also made new contracts from exactly their mainnet code on a local test network and locked them: a backdoor signed with the admin key was refused, and an approved release installed. In a second count, simulation found a way to lock 62 of 95 one-signer contracts as they are.
 
 `npx provenance-lock practice` gives you a testnet contract to try it on. The whole path took 60 seconds from a fresh clone.
 
