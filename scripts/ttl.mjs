@@ -4,7 +4,7 @@
  * How long the testnet entries behind the demo and the CLI stay live. Soroban archives an entry
  * whose time runs out, and testnet gives new ones only a week.
  *   node scripts/ttl.mjs                 lists what has less than 14 days left
- *   node scripts/ttl.mjs --extend 30     extends those to 30 days, paid by new Friendbot accounts
+ *   node scripts/ttl.mjs --extend 30     restores archived ones and extends all to 30 days, paid by new Friendbot accounts
  */
 import { readFile } from 'node:fs/promises';
 import { xdr, Address, Operation, TransactionBuilder, SorobanDataBuilder, Account, rpc, StrKey } from '@stellar/stellar-sdk';
@@ -23,7 +23,7 @@ const days = Number(process.argv[process.argv.indexOf('--extend') + 1] ?? 0);
 const extend = process.argv.includes('--extend');
 if (extend && !(days > 0 && days <= 170)) throw new Error('--extend needs a number of days (1 to 170)');
 
-const text = (await Promise.all(['deploy/testnet.json', 'deploy/live-code.json', 'fixtures/demo/releases.json'].map((f) => readFile(new URL(f, root), 'utf8').catch(() => '')))).join('\n') + JSON.stringify([PRACTICE, net.verifier, net.accountWasm]);
+const text = (await Promise.all(['deploy/testnet.json', 'fixtures/demo/releases.json'].map((f) => readFile(new URL(f, root), 'utf8').catch(() => '')))).join('\n') + JSON.stringify([PRACTICE, net.verifier, net.accountWasm]);
 const contracts = [...new Set(text.match(/\bC[A-Z2-7]{55}\b/g) ?? [])].filter((c) => StrKey.isValidContract(c));
 // 64 hex digits in those files are wasm hashes or transaction hashes; the network answers only for the wasms.
 const hashes = [...new Set(text.match(/\b[0-9a-f]{64}\b/g) ?? [])];
@@ -47,6 +47,21 @@ async function rows() {
 }
 const show = (/** @type {Row} */ r) => `${r.name}  ${r.left < 0 ? 'archived' : `${(r.left / DAY).toFixed(1)} days`}  ${r.size} bytes`;
 
+/** Brings archived entries back, one per transaction. */
+async function restore(/** @type {Row[]} */ gone) {
+  if (!gone.length) return;
+  const payer = Keypair.random();
+  await friendbot(net, payer.publicKey());
+  for (const r of gone) {
+    const op = Operation.restoreFootprint({});
+    const data = new SorobanDataBuilder().setReadWrite([xdr.LedgerKey.fromXDR(r.key, 'base64')]).build();
+    const sim = /** @type {any} */ (await net.server.simulateTransaction(new TransactionBuilder(new Account(payer.publicKey(), '0'), { fee: '100', networkPassphrase: net.passphrase }).addOperation(op).setSorobanData(data).setTimeout(60).build()));
+    if (rpc.Api.isSimulationError(sim)) throw new Error(sim.error);
+    const t = await submit(net, payer, op, { sorobanData: sim.transactionData.build() });
+    console.log(`${r.name}: ${t.ok ? 'restored' : `failed ${t.explorer}`}`);
+  }
+}
+
 /** The transaction data and fee for extending these entries to `to` ledgers from now. */
 async function quote(/** @type {Row[]} */ part, /** @type {number} */ to) {
   const op = Operation.extendFootprintTtl({ extendTo: to });
@@ -56,6 +71,7 @@ async function quote(/** @type {Row[]} */ part, /** @type {number} */ to) {
   return { op, data: sim.transactionData.build(), fee: Number(sim.minResourceFee) };
 }
 
+if (extend) await restore((await rows()).filter((r) => r.left < 0));
 const all = await rows();
 const short = all.filter((r) => r.left < (extend ? days : 14) * DAY);
 console.log(`${all.length} entries, ${short.length} with less than ${extend ? days : 14} days left`);
