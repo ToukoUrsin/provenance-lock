@@ -178,6 +178,7 @@ All ids are in [deploy/testnet.json](deploy/testnet.json); every transaction is 
 - If the guardian's key is lost, nothing can be upgraded any more. Use a multisig or a contract as the guardian.
 - Malicious code that is reviewed and merged passes.
 - In this demo one server holds both the admin and the guardian key, and our releases are built on a self-hosted runner because this GitHub account cannot start hosted ones. In real use the guardian is someone else's key and the policy pins `github-hosted`, as the Reflector and RedStone examples do.
+- Testnet's storage has been over its target size since at least 22 December 2026, so anything that creates a contract there costs hundreds of test XLM. The commands pay it from new Friendbot accounts; if the price keeps climbing, they will say so.
 - Rekor v2 proofs are not supported yet; every GitHub proof we found uses v1.
 
 ## Code
