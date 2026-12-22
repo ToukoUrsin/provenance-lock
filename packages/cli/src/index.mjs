@@ -22,7 +22,7 @@ export async function releaseAsset(/** @type {string} */ repo, /** @type {string
 }
 
 async function releaseAssetUncached(/** @type {string} */ repo, /** @type {string} */ tag, name = 'vault.wasm') {
-  const rel = await gh(`/repos/${repo}/releases/tags/${tag}`);
+  const rel = await gh(`/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`);
   const a = rel?.assets?.find((/** @type {any} */ x) => x.name === name);
   if (!a) throw new Error(`${repo} ${tag} has no asset ${name}`);
   const bytes = Buffer.from(await (await fetch(a.browser_download_url)).arrayBuffer());

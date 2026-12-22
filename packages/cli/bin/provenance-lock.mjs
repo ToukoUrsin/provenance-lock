@@ -2,7 +2,7 @@
 // @ts-check
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
-import { network, Keypair, releaseAsset, bundleFor, ensureWasm, upgrade, simulate, call, policyScVal, hashScVal, bundleScVal, trustRoots, packedToJson, contractErrorCode, ERRORS, repoId, friendbot } from '../src/index.mjs';
+import { network, Keypair, releaseAsset, bundleFor, ensureWasm, upgrade, simulate, call, policyScVal, hashScVal, bundleScVal, trustRoots, packedToJson, contractErrorCode, ERRORS, repoId, friendbot, useSaved } from '../src/index.mjs';
 import * as L from '../src/lock.mjs';
 import { planLock, describe, isDangerous } from '../src/plan.mjs';
 import { practiceContract, PRACTICE } from '../src/practice.mjs';
@@ -71,6 +71,10 @@ const key = (/** @type {string} */ name, /** @type {string=} */ fallback) => {
   if (!s) throw new L.LockProblem(`set ${name}${fallback ? ` (or ${fallback})` : ''} to the secret key (S...)`);
   try { return Keypair.fromSecret(s); } catch { throw new L.LockProblem(`${name} is not a Stellar secret key`); }
 };
+
+// Practising must not depend on GitHub's hourly limit, which people behind one address share.
+const saved = new URL('../../../fixtures/practice.json', import.meta.url);
+if (existsSync(saved)) useSaved(JSON.parse(await readFile(saved, 'utf8')));
 
 const lockFile = maybe('file') ?? 'provenance-lock.json';
 async function lockHere() {
