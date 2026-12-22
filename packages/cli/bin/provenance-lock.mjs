@@ -4,12 +4,12 @@
  * provenance-lock upgrade --contract C... --repo OWNER/REPO --tag v1.2.0 [--asset vault.wasm] [--network testnet]
  *   Downloads the release asset, fetches GitHub's attestation for it, uploads the wasm if needed
  *   and calls the contract's upgrade(wasm_hash, bundle). Signs with STELLAR_SECRET.
- * provenance-lock verify --verifier C... --repo OWNER/REPO --tag v1.2.0 --repo-id 123 [--asset vault.wasm]
+ * provenance-lock verify --verifier C... --repo OWNER/REPO --tag v1.2.0 [--asset vault.wasm] [--repo-id 123]
  *   Dry run: asks the on-chain verifier (simulation, no fee) whether the attestation passes.
  * provenance-lock bundle --repo OWNER/REPO --sha256 HEX
  *   Prints the packed bundle (the contract argument) as JSON.
  */
-import { network, Keypair, releaseAsset, bundleFor, ensureWasm, upgrade, simulate, call, policyScVal, hashScVal, bundleScVal, rekorKeyFromPem, packedToJson, contractErrorCode, ERRORS, repoId } from '../src/index.mjs';
+import { network, Keypair, releaseAsset, bundleFor, ensureWasm, upgrade, simulate, call, policyScVal, hashScVal, bundleScVal, trustRoots, packedToJson, contractErrorCode, ERRORS, repoId } from '../src/index.mjs';
 
 const args = process.argv.slice(2);
 const cmd = args[0];
@@ -19,6 +19,14 @@ const opt = (/** @type {string} */ k, /** @type {string=} */ d) => {
   if (d !== undefined) return d;
   throw new Error(`missing --${k}`);
 };
+
+/** CPU instructions a simulated call would use. */
+function cpuOf(/** @type {any} */ sim) {
+  const data = sim.transactionData?.build();
+  const res = typeof data?.resources === 'function' ? data.resources() : data?.resources;
+  const n = typeof res?.instructions === 'function' ? res.instructions() : res?.instructions;
+  return n === undefined ? undefined : Number(n);
+}
 
 async function main() {
   const net = network(/** @type {any} */ (opt('network', 'testnet')));
@@ -38,15 +46,15 @@ async function main() {
     const repo = opt('repo');
     const asset = await releaseAsset(repo, opt('tag'), opt('asset', 'vault.wasm'));
     const packed = await bundleFor(repo, asset.sha256);
-    const rekor = rekorKeyFromPem(await (await fetch('https://rekor.sigstore.dev/api/v1/log/publicKey')).text());
-    const policy = policyScVal({ repoId: opt('repo-id', await repoId(repo)), refPrefix: opt('ref-prefix', ''), workflowPrefix: opt('workflow-prefix', ''), rekorKey: rekor });
+    const trust = await trustRoots();
+    const policy = policyScVal({ repoId: opt('repo-id', await repoId(repo)), refPrefix: opt('ref-prefix', ''), workflowPrefix: opt('workflow-prefix', ''), ...trust });
     const src = Keypair.random();
     const { friendbot } = await import('../src/soroban.mjs');
     await friendbot(net, src.publicKey());
     const sim = await simulate(net, src, call(opt('verifier'), 'verify', policy, hashScVal(asset.sha256), bundleScVal(packed)));
     const code = contractErrorCode(/** @type {any} */ (sim).error ?? '');
     const ok = !('error' in sim);
-    console.log(JSON.stringify({ ok, error: code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null, cpu_instructions: /** @type {any} */ (sim).cost?.cpuInsns }, null, 1));
+    console.log(JSON.stringify({ ok, error: code ? ERRORS[/** @type {keyof typeof ERRORS} */ (code)] : null, cpu_instructions: cpuOf(sim) }, null, 1));
     if (!ok) process.exit(1);
   } else if (cmd === 'bundle') {
     console.log(JSON.stringify(packedToJson(await bundleFor(opt('repo'), opt('sha256'))), null, 1));

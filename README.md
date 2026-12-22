@@ -91,6 +91,8 @@ pub fn upgrade(env: Env, wasm_hash: BytesN<32>, bundle: Bundle) -> Claims {
 STELLAR_SECRET=S... node packages/cli/bin/provenance-lock.mjs upgrade --contract C... --repo OWNER/REPO --tag v1.2.0 --asset my_contract.wasm
 ```
 
+That command is for a contract with the one added call. For a Provenance Account the steps (deploy, stage, approve, upgrade) are functions in [packages/cli/src/account.mjs](packages/cli/src/account.mjs), as the demo uses them, plus the guardian bot in [scripts/guardian.mjs](scripts/guardian.mjs); there is no single command for them yet.
+
 The policy you set pins the repository id, the ref (`refs/tags/v`, or exactly `refs/heads/main`), the workflow, the runner type and the artifact name.
 
 ## How it works
