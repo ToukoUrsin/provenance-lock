@@ -77,5 +77,7 @@ const numbers = {
   fleet: { network: 'testnet', contract: st.fleet, verifier: st.verifier, members: st.members.length, deployed_at: st.deployed_at },
   replay: (await j('fixtures/replay.json')).summary,
 };
+const old = await j('numbers.json').catch(() => ({}));
+if (old.exposure) /** @type {any} */ (numbers).exposure = old.exposure; // written by scripts/exposure.mjs
 await writeFile(new URL('numbers.json', root), JSON.stringify(numbers, null, 1) + '\n');
 console.log(JSON.stringify({ ...numbers, census: { ...numbers.census, live: numbers.census.live.length } }, null, 1));

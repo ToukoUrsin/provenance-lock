@@ -755,5 +755,97 @@
       "upgrade_tx": "a86a67245c66b1ac6824bbc30f3448d2546f74b65468a125ac339cc5300a3af0",
       "kept_xlm": 5000
     }
+  },
+  "exposure": {
+    "checked_at": "2026-12-22T01:46:26.775Z",
+    "named": [
+      {
+        "token": "PYUSD",
+        "token_contract": "CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2",
+        "code_contract": "CAKBVGHJIK2HPP5JPT2UOP27O2IMKIUUCFGP3LOOMGCZLE3NP73Z44H6",
+        "call": "upgrade",
+        "installs": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
+        "signer": "GBBTCFCNG3YHPZSEPOR3RKCW4HFJQDVAEGFQZ5GS6R7SDK3AQZ5Z2LGW",
+        "signers_needed": 1,
+        "signers": 1,
+        "one_signer": true,
+        "ledger": 66122514,
+        "units": 101797625,
+        "source": "https://token-metadata.paxos.com/.well-known/stellar.toml"
+      },
+      {
+        "token": "SolvBTC",
+        "token_contract": "CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN",
+        "code_contract": "CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN",
+        "call": "upgrade",
+        "installs": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
+        "signer": "GCM5S5UWZTXBGDKVTAOTIGBBDZ3RY6Z57MUFKFCS22H7LEMKILOFGJOR",
+        "signers_needed": 1,
+        "signers": 1,
+        "one_signer": true,
+        "ledger": 66122515,
+        "units": 272,
+        "source": "https://solv.finance/.well-known/stellar.toml"
+      },
+      {
+        "token": "deJTRSY",
+        "token_contract": "CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV",
+        "code_contract": "CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV",
+        "call": "upgrade",
+        "installs": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
+        "signer": "GAZ4HCTWWUAMVV5RXMUARAO3CGJYA77DTKPOXF45BOXSOG6CJ2L4CWIK",
+        "signers_needed": 1,
+        "signers": 1,
+        "one_signer": true,
+        "ledger": 66122516,
+        "units": 7562528,
+        "source": "https://centrifuge.io/.well-known/stellar.toml"
+      },
+      {
+        "token": "deJAAA",
+        "token_contract": "CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL",
+        "code_contract": "CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL",
+        "call": "upgrade",
+        "installs": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
+        "signer": "GAZ4HCTWWUAMVV5RXMUARAO3CGJYA77DTKPOXF45BOXSOG6CJ2L4CWIK",
+        "signers_needed": 1,
+        "signers": 1,
+        "one_signer": true,
+        "ledger": 66122516,
+        "units": 17909652,
+        "source": "https://centrifuge.io/.well-known/stellar.toml"
+      },
+      {
+        "token": "USDC",
+        "token_contract": "CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75",
+        "code_contract": "CCPLJV7AKKFIE4LXFVUWZXDI2HNLEC7U3CQHAMVDLYHQFGMGVTCR4D5W",
+        "call": "upgrade",
+        "installs": "0940df004f9706d14cf9ae63199adacfb3ccd37f8d650d284cc2ca1e9ff9831c",
+        "signer": "GDUCZFFNH744QQOAHL4QXIDY5S5RCDGRLMOS5EUXY32KSCCY5AFA6JVE",
+        "signers_needed": 2,
+        "signers": 4,
+        "one_signer": false,
+        "ledger": 66122517,
+        "units": 421807113,
+        "source": "https://circle.com/.well-known/stellar.toml"
+      }
+    ],
+    "census": {
+      "from": "2026-12-21T01:28:57Z",
+      "to": "2026-12-22T01:29:08Z",
+      "ledgers": [
+        66105031,
+        66122311
+      ],
+      "wasm_contracts": 942,
+      "cannot_change": 490,
+      "one_signer": 101,
+      "one_signer_builds": 57,
+      "one_signer_accounts": 42,
+      "several_signers": 31,
+      "contract_decides": 72,
+      "two_steps": 196,
+      "no_answer": 52
+    }
   }
 }

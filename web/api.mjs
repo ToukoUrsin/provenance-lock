@@ -12,6 +12,7 @@ import { demo, releases, versionOf, redeployFleet, demoRelease, demoSnapshot, kn
 import { review } from '../packages/cli/src/guardian.mjs';
 import { legacyDemo, deployAccount } from '../packages/cli/src/account.mjs';
 import { friendbot } from '../packages/cli/src/soroban.mjs';
+import { whoCanReplace } from '../packages/cli/src/who.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 let st = JSON.parse(await readFile(new URL(process.env.DEPLOY_FILE ?? 'deploy/testnet.json', ROOT), 'utf8'));
@@ -161,9 +162,29 @@ async function freshState() {
   return value;
 }
 
-/** What runs a contract (mainnet or testnet), and whether a public GitHub attestation names that wasm. */
+// "Who can replace this code?" runs up to 24 simulations on public RPCs: a few at a time, answers kept for a minute.
+/** @type {Map<string, { at: number, value: Promise<any> }>} */
+const whoCache = new Map();
+let whoRunning = 0;
+function who(/** @type {string} */ id, /** @type {string} */ which) {
+  const k = `${which}:${id}`;
+  const hit = whoCache.get(k);
+  if (hit && Date.now() - hit.at < 60000) return hit.value;
+  if (whoRunning >= 8) return Promise.reject(Object.assign(new Error('Busy: other visitors are checking contracts. Try again in a few seconds.'), { status: 429 }));
+  whoRunning++;
+  const value = within(whoCanReplace(which === 'mainnet' ? mainnet : net, id), 45000, 'The simulation').finally(() => { whoRunning--; });
+  value.catch(() => whoCache.delete(k));
+  if (whoCache.size > 500) whoCache.clear();
+  whoCache.set(k, { at: Date.now(), value });
+  return value;
+}
+
+/** Our own testnet accounts that sign an upgrade only for an attested release. */
+const provenanceAccounts = () => [st.legacy?.account, st.reflector?.account, st.vaults?.locked?.admin, ...[...own.values()].map((s) => s.st.legacy.account)].filter(Boolean);
+
+/** What runs a contract (mainnet or testnet), who can replace that code, and whether a public GitHub attestation names it. */
 async function check(/** @type {string} */ id, /** @type {string} */ which) {
-  if (!StrKey.isValidContract(id)) throw Object.assign(new Error('Not a contract address (C...).'), { status: 400 });
+  if (!StrKey.isValidContract(id)) throw Object.assign(new Error('Not a contract address. It starts with C and has 56 characters.'), { status: 400 });
   const n = which === 'mainnet' ? mainnet : net;
   const [e] = await ledgerEntriesRaw(n, [instanceKey(id)]);
   if (!e) return { id, network: which, found: false };
@@ -173,9 +194,11 @@ async function check(/** @type {string} */ id, /** @type {string} */ which) {
     const v = versionOf(await read(net, st.fleet, 'version'));
     return { id, network: which, found: true, kind: 'fleet-member', fleet: st.fleet, wasm: cur, attestation: { repo: st.demo_repo, release: `v${v}`, asset: 'vault.wasm' }, indexSize: index.size };
   }
+  const w = await who(id, which);
+  const locked = which === 'testnet' && !!w.path?.authorisers?.some((/** @type {any} */ a) => provenanceAccounts().includes(a.address));
   const role = which === 'testnet' ? { [st.fleet]: 'the demo fleet contract, which holds the lock for its members', [st.verifier]: 'the shared verifier contract' }[id] : undefined;
-  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', role: role ?? null, wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
-  return { id, network: which, found: true, kind: exe.kind };
+  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', who: w, locked, role: role ?? null, wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
+  return { id, network: which, found: true, kind: exe.kind, who: w };
 }
 
 

@@ -1,6 +1,6 @@
 # Provenance Lock
 
-**Someone steals the admin key of your Soroban contract. Provenance Lock stops them from replacing its code.**
+**On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD, and of the SolvBTC, deJTRSY and deJAAA token contracts. Steal a key like that and you can install any code. Provenance Lock stops you.**
 
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers.
 
@@ -11,9 +11,11 @@ It is for teams with an upgradeable contract on Stellar: lending pools, oracles,
 
 ## The problem
 
-In October 2024 malware fooled Radiant Capital's signers. The attacker took control of the contracts, upgraded the lending pools to a malicious version and took about $50 million ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/), [Halborn](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024)). They had a multisig. A multisig counts signatures; it cannot tell what code it is approving.
+We simulated upgrades on mainnet with another project's code and read whose signature they asked for. PYUSD's admin contract, which can mint the token (101.8 million on Stellar) and sets its mint limits, asks for one signer. So do SolvBTC, deJTRSY and deJAAA. USDC's asks for 2 of 4. Of the 942 contracts with their own code active on mainnet in 24 hours, one signer can replace the code of **101** in one call.
 
-That was on EVM chains. On Stellar the same door is one call: the admin key of an ordinary upgradeable contract can install any code.
+This is what the network would accept, not a flaw or a theft, and the chain cannot show how a key is kept. **Paste any contract address into the site** and it answers live: who can replace this code?
+
+It has gone wrong elsewhere. In October 2024 malware fooled Radiant Capital's signers. The attacker took control of the contracts, upgraded the lending pools to a malicious version and took about $50 million ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/), [Halborn](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024)). They had a multisig. A multisig counts signatures; it cannot tell what code it is approving. That was on EVM chains; we found no public case on Soroban yet.
 
 ## What it does
 
@@ -57,4 +59,4 @@ We collected every public proof of a Soroban build we could find: **502 of 502 f
 
 ## Limits
 
-Testnet only and not audited. It trusts GitHub, Sigstore and the workflow you pin. It guards the code, not every admin power, and it cannot stop bad code your team merges. In this demo one server holds both the admin and the guardian key, and our demo releases come from a self-hosted runner, because this GitHub account cannot start hosted ones. In real use the guardian is someone else's key and the policy requires GitHub's own runners.
+The lock is on testnet only and not audited; the mainnet part only reads. It trusts GitHub, Sigstore and the workflow you pin. It guards the code, not every admin power, and it cannot stop bad code your team merges. In this demo one server holds both the admin and the guardian key, and our demo releases come from a self-hosted runner, because this GitHub account cannot start hosted ones. In real use the guardian is someone else's key and the policy requires GitHub's own runners.

@@ -396,18 +396,97 @@ function LegacyResult({ s, r }: { s: State | null; r: any }) {
   );
 }
 
+/** Contracts to try: live mainnet ones, and our two testnet vaults for contrast. */
+const EXAMPLES = [
+  { label: 'PYUSD', id: 'CCCRWH6Q3FNP3I2I57BDLM5AFAT7O6OF6GKQOC6SSJNDAVRZ57SPHGU2', network: 'mainnet' },
+  { label: 'SolvBTC', id: 'CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN', network: 'mainnet' },
+  { label: 'deJTRSY', id: 'CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV', network: 'mainnet' },
+  { label: 'USDC', id: 'CCW67TSZV3SSS2HXMBQ5JFGCKJNXKZM7UQUWUZPUTHXSTZLEO7SJMI75', network: 'mainnet' },
+  { label: 'Our locked vault', id: 'CBIEAS76URWTT6CCKBTSUI7PUX2B5NRBC4REVAZOAU7SPA5BUP447SUQ', network: 'testnet' },
+];
+const NUMBER = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
+
+/** One sentence for "who can replace this code?" from a simulated upgrade (packages/cli/src/who.mjs). */
+function whoAnswer(w: any, locked: boolean): { title: string; tone: string; text: string; signers: any[] } {
+  const p = w.path;
+  const accounts = (p?.authorisers ?? []).filter((a: any) => a.type === 'account');
+  const contracts = (p?.authorisers ?? []).filter((a: any) => a.type === 'contract');
+  const call = p ? `${p.fn}` : '';
+  if (w.verdict === 'fixed') return { title: 'Nobody can replace this code', tone: 'good', text: 'The contract never calls the network function that changes code.', signers: [] };
+  if (w.verdict === 'shared') return { title: "Another contract holds this contract's code", tone: '', text: "It runs shared code (CAP-85). The contract below decides when that code changes.", signers: w.owner ? [{ address: w.owner, type: 'contract' }] : [] };
+  if (w.verdict === 'replaceable' || w.verdict === 'staged') {
+    const a = accounts[0];
+    const later = w.verdict === 'staged';
+    if (contracts.length || accounts.length > 1 || !a) {
+      if (locked) return { title: 'Only an attested release can replace this code', tone: 'good', text: "Its admin is a Provenance Account. It signs an upgrade only when GitHub's build proof and the guardian's approval are already on-chain. The admin key alone is refused.", signers: contracts };
+      if (contracts.some((c: any) => c.address === w.id)) return { title: 'The contract itself decides', tone: '', text: `Its own signing rule must approve ${call}. We cannot see from outside who that is.`, signers: [] };
+      return { title: contracts.length ? 'Another contract decides' : `${accounts.length} accounts must sign together`, tone: '', text: contracts.length ? `${call} asks for the approval of the contract below. Its own rule applies: a multisig, a vote or a time lock, for example.` : `${call} asks for each account below.`, signers: p.authorisers };
+    }
+    const one = a.needed === 1;
+    const n = NUMBER[a.needed] ?? String(a.needed);
+    if (a.needed == null) return { title: 'Nobody can sign for a replacement', tone: 'good', text: "The account that would have to approve it has too few signers to reach its own threshold.", signers: accounts };
+    const of = a.signers > a.needed ? ` of ${a.signers}` : '';
+    if (later) return { title: one ? 'One on-chain signer can start a code change' : `${n}${of} signers together can start a code change`, tone: one ? 'bad' : 'wait', text: `${call} accepted another project's code in simulation. The code itself changes in a later step, so there is time to notice.`, signers: accounts };
+    return {
+      title: one ? `One${of} on-chain signer${of ? 's' : ''} can replace this code` : `${n}${of} signers together can replace this code`,
+      tone: one ? 'bad' : 'wait',
+      text: `We just simulated ${call} with another project's code. With ${one ? 'this one signature' : 'these signatures'} the contract would run it.`,
+      signers: accounts,
+    };
+  }
+  return { title: 'We could not tell', tone: '', text: `${w.reason ?? 'The upgrade call could not be simulated.'} That is not a sign of safety or danger.`, signers: [] };
+}
+
+function WhoCard({ r }: { r: any }) {
+  const top = r.who;
+  const viaAdmin = top.verdict === 'builtin' && top.controlled;
+  const w = viaAdmin ? top.controlled : top;
+  const ex = `https://stellar.expert/explorer/${r.network === 'mainnet' ? 'public' : 'testnet'}`;
+  const Addr = ({ a, label }: { a: string; label: string }) => <a className="tx" href={`${ex}/${a.startsWith('C') ? 'contract' : 'account'}/${a}`} target="_blank" rel="noreferrer">{label} {short(a, 5)} ↗</a>;
+  if (top.verdict === 'builtin' && !viaAdmin)
+    return (
+      <div className="result">
+        <b>Nobody can replace this token's code</b>
+        <p>It is the token contract built into Stellar. {top.admin ? 'The admin below can still mint and freeze, but cannot change code.' : ''}</p>
+        {top.admin && <div className="links"><Addr a={top.admin} label="Admin" /></div>}
+      </div>
+    );
+  const a = whoAnswer(w, !!r.locked);
+  const oneKey = w.verdict !== 'fixed' && a.signers.some((s: any) => s.needed === 1);
+  return (
+    <div className={`result ${a.tone}`}>
+      <b>{a.title}</b>
+      {viaAdmin && <p>This token's own code is built into Stellar. A separate admin contract controls it, minting included, so we checked that one.</p>}
+      <p>{a.text}</p>
+      <div className="links">
+        {viaAdmin && <Addr a={w.id} label="Admin contract" />}
+        {a.signers.map((s: any) => <Addr key={s.address} a={s.address} label={s.type === 'contract' ? 'Contract' : s.signers > 1 ? `${s.needed} of ${s.signers} signers` : 'Signer'} />)}
+        <span className="code">read-only, ledger {Number(w.ledger).toLocaleString('en-US')}</span>
+      </div>
+      {oneKey && <p className="small muted">This shows what the network would accept, not a flaw or a theft. The chain cannot show how that key is kept: it may be split between people or held in secure hardware.</p>}
+      {r.attestation && !r.locked && <p className="small">GitHub Actions built this code: {r.attestation.repo}, {r.attestation.release}. The team could require that proof on-chain today.</p>}
+    </div>
+  );
+}
+
+/** What the same question answered for every contract that was active on mainnet in one day (scripts/exposure.mjs). */
+function Exposure({ x }: { x: any }) {
+  if (!x?.census) return null;
+  const c = x.census;
+  return <p className="sub small">In the 24 hours to {new Date(c.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}, {c.wasm_contracts.toLocaleString('en-US')} contracts with their own code were active on mainnet. One on-chain signer can replace the code of {c.one_signer} of them in one call. {c.cannot_change} can never change. <code>node scripts/exposure.mjs --census</code></p>;
+}
+
 function Check() {
   const [id, setId] = useState('');
   const [netw, setNetw] = useState('mainnet');
   const [r, setR] = useState<any>(null);
   const [busy, setBusy] = useState(false);
-  const go = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!id.trim() || busy) return;
+  const run = async (address: string, network: string) => {
+    if (!address.trim() || busy) return;
     setBusy(true);
     setR(null);
     try {
-      setR(await check(id, netw));
+      setR(await check(address, network));
     } catch (err: any) {
       setR({ error: err.message });
     } finally {
@@ -415,7 +494,7 @@ function Check() {
     }
   };
   return (
-    <form className="check" onSubmit={go}>
+    <form className="check" onSubmit={(e) => { e.preventDefault(); void run(id, netw); }}>
       <div className="row">
         <input value={id} onChange={(e) => setId(e.target.value)} placeholder="Contract address, C…" aria-label="Contract address" spellCheck={false} />
         <select value={netw} onChange={(e) => setNetw(e.target.value)} aria-label="Network">
@@ -424,17 +503,19 @@ function Check() {
         </select>
         <button disabled={busy || !id.trim()}>{busy ? 'Checking…' : 'Check'}</button>
       </div>
-      {r && (
-        <div className={`result ${r.attestation ? 'good' : r.error ? 'bad' : ''}`}>
-          {r.error ? <><b>Could not check</b><p>{r.error}</p></>
-            : !r.found ? <><b>No such contract</b><p>Nothing at that address on {r.network}.</p></>
-            : r.kind === 'fleet-member' ? <><b>Demo fleet member</b><p>Runs the fleet's shared code: {r.attestation.repo} {r.attestation.release}, built by GitHub Actions.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
-            : r.kind !== 'wasm' ? <><b>Not a wasm contract</b><p>It runs {r.kind === 'external-ref' ? "another contract's shared code (CAP-85)" : 'a built-in executable'}.</p></>
-            : r.role ? <><b>Part of this demo</b><p>This is {r.role}, built from this project's own repository. Its members run attested releases: check one of the squares at the top.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
-            : r.attestation ? <><b>Built by GitHub Actions</b><p>{r.attestation.repo}, release {r.attestation.release}. It could sit behind a Provenance Lock today.</p><span className="code">wasm {short(r.wasm, 8)}</span></>
-            : <><b>Not in our index of attested builds</b><p>This looks the wasm up in the {r.indexSize} attested Soroban builds our census found on GitHub (plus the demo's releases). It is a lookup, not an on-chain check: a build outside the index may still be attested. To run the real on-chain check on any release, use "Verify any release" above.</p><span className="code">wasm {short(r.wasm, 8)}</span></>}
-        </div>
-      )}
+      <div className="examples">
+        {EXAMPLES.map((x) => (
+          <button type="button" key={x.id} disabled={busy} onClick={() => { setId(x.id); setNetw(x.network); void run(x.id, x.network); }}>{x.label}</button>
+        ))}
+      </div>
+      <div className="answer" aria-live="polite">
+        {busy && <p className="progress"><span className="spin" />Simulating an upgrade on {netw}, read-only<span className="muted"><Elapsed /></span></p>}
+        {r && (r.error ? <div className="result"><b>Could not check</b><p>{r.error}</p></div>
+          : !r.found ? <div className="result"><b>No such contract</b><p>Nothing at that address on {r.network}.</p></div>
+          : r.kind === 'fleet-member' ? <div className="result good"><b>Only an attested release can replace this code</b><p>This demo contract runs the fleet's shared code: {r.attestation.repo} {r.attestation.release}, built by GitHub Actions. The fleet contract checks the proof before that code changes.</p><div className="links"><span className="code">wasm {short(r.wasm, 8)}</span></div></div>
+          : r.role ? <div className="result good"><b>Nobody can replace this code</b><p>This is {r.role}. It has no way to change its own code.</p></div>
+          : r.who ? <WhoCard r={r} /> : null)}
+      </div>
     </form>
   );
 }
@@ -514,7 +595,7 @@ export function App() {
       <section className="hero">
         <h1>Steal the admin key.<br />Still can't change the code.</h1>
         <p className="lede">
-          On Stellar, whoever holds a contract's admin key can replace its code. Provenance Lock makes the contract also ask for GitHub's signed proof that the new code was built from your team's own release, and check it on-chain.
+          On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD. <a href="#check">Check any contract</a>. Provenance Lock makes a contract also ask for GitHub's signed proof that the new code was built from its team's own release.
         </p>
         <div className={`stage ${stamp ? 'stamped' : ''}`}>
           <Fleet s={s} flip={flip} />
@@ -549,6 +630,13 @@ export function App() {
             </button>
           ))}
         </div>
+      </section>
+
+      <section id="check" className="panel">
+        <h2>Who can replace this contract's code?</h2>
+        <p className="sub">Any Stellar contract. We simulate its upgrade on the live network with another project's code and read whose signature it asks for. Nothing is signed or sent.</p>
+        <Check />
+        <Exposure x={nums.exposure} />
       </section>
 
       <section className="panel">
@@ -599,12 +687,6 @@ export function App() {
         <h2>Verify any release</h2>
         <p className="sub">Your own input: any public GitHub release with a .wasm asset.</p>
         <VerifyRelease />
-      </section>
-
-      <section id="check" className="panel">
-        <h2>Check any contract</h2>
-        <p className="sub">Is the code behind a contract a build GitHub Actions can vouch for?</p>
-        <Check />
       </section>
 
       <section className="panel">

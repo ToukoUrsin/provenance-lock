@@ -1,12 +1,28 @@
 # Provenance Lock
 
-**Your Soroban contract's admin key gets stolen. Provenance Lock stops the thief from replacing the contract's code.**
+**On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD, and of the SolvBTC, deJTRSY and deJAAA token contracts. Steal a key like that and you can install any code. Provenance Lock stops you.**
 
 It is for teams with an upgradeable contract on Stellar: lending pools, oracles, vaults, token issuers. A locked contract accepts new wasm only with GitHub's signed proof that your repository's release workflow built it, and the contract checks that proof itself, on-chain.
 
 **Try it: https://hk-stellar-hacks-full-orb.fly.dev** (200 testnet contracts, real transactions, no wallet). Film: https://youtu.be/0lFxa8ILPks (2:34)
 
-## The problem
+## Who can replace the code of live contracts?
+
+We simulated each contract's upgrade on mainnet with another project's code and read whose signature it asked for (22 December 2026, read-only, nothing signed or sent):
+
+| Token | On Stellar | Who can replace the code | Checked contract |
+|---|---|---|---|
+| PYUSD | 101.8 million | **one signer**, [GBBTCFCN…](https://stellar.expert/explorer/public/account/GBBTCFCNG3YHPZSEPOR3RKCW4HFJQDVAEGFQZ5GS6R7SDK3AQZ5Z2LGW) | [CAKBVGHJ…](https://stellar.expert/explorer/public/contract/CAKBVGHJIK2HPP5JPT2UOP27O2IMKIUUCFGP3LOOMGCZLE3NP73Z44H6), PYUSD's admin contract: it can mint, and its code sets the mint limits |
+| SolvBTC | 273 | **one signer**, [GCM5S5UW…](https://stellar.expert/explorer/public/account/GCM5S5UWZTXBGDKVTAOTIGBBDZ3RY6Z57MUFKFCS22H7LEMKILOFGJOR) | [CBIJBDNZ…](https://stellar.expert/explorer/public/contract/CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN), the token |
+| deJTRSY | 7.6 million | **one signer**, [GAZ4HCTW…](https://stellar.expert/explorer/public/account/GAZ4HCTWWUAMVV5RXMUARAO3CGJYA77DTKPOXF45BOXSOG6CJ2L4CWIK) | [CBI7UCH5…](https://stellar.expert/explorer/public/contract/CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV), the token |
+| deJAAA | 17.9 million | **one signer**, the same one | [CC64WBDG…](https://stellar.expert/explorer/public/contract/CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL), the token |
+| USDC, to compare | 421.8 million | 2 of 4 signers | [CCPLJV7A…](https://stellar.expert/explorer/public/contract/CCPLJV7AKKFIE4LXFVUWZXDI2HNLEC7U3CQHAMVDLYHQFGMGVTCR4D5W), USDC's admin contract |
+
+It is a common setup: of the 942 contracts with their own code that were active on mainnet in 24 hours, one signer can replace the code of **101** in one call.
+
+This is what the network would accept, not a flaw or a theft. The chain cannot show how a key is kept: it may be split between people or held in secure hardware. None of these teams is involved in this project. Ask about any contract on the [site](https://hk-stellar-hacks-full-orb.fly.dev/#check), or run `node scripts/exposure.mjs C...`. The method and the full count are in [docs/EVIDENCE.md](docs/EVIDENCE.md#who-can-replace-the-code-of-live-mainnet-contracts).
+
+## Has it happened?
 
 In October 2024 malware on three developers' machines got Radiant Capital's signers to approve transactions they could not see. The attacker took control of the contracts, upgraded the lending pools to a malicious version and took about $50 million ([SecurityWeek](https://www.securityweek.com/radiant-capital-50-million-heist-blamed-on-north-korean-hackers/), [Halborn](https://www.halborn.com/blog/post/explained-the-radiant-capital-hack-october-2024)). Radiant had a multisig. A multisig counts signatures; it cannot tell what code it is approving.
 
@@ -37,6 +53,7 @@ Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 3
 make test           # contract logic, 533 real attestations through the compiled verifier, 67,140 tampered copies
 make measure        # writes numbers.json, where every number here comes from
 node scripts/replay.mjs   # replays the 502 real builds as upgrades (testnet simulation, about 2 minutes)
+node scripts/exposure.mjs # who can replace the code of the mainnet contracts above (read-only, a minute; --census: about an hour)
 ```
 
 ## What you can try on the site

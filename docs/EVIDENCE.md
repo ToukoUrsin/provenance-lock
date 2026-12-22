@@ -1,6 +1,31 @@
 # Evidence: every on-chain claim, with its transaction
 
-All of this is on Stellar testnet. Refusals are submitted on purpose, so each one is a failed transaction anyone can open.
+The first section is a read-only look at mainnet. Everything after it is on Stellar testnet, where refusals are submitted on purpose, so each one is a failed transaction anyone can open.
+
+## Who can replace the code of live mainnet contracts
+
+[packages/cli/src/who.mjs](../packages/cli/src/who.mjs) answers it for any contract, without signing or sending anything:
+
+1. A contract's code changes only through two host functions, `update_current_contract_wasm` and `update_current_contract_executable_ref`. If the contract's wasm imports neither, nobody can replace its code.
+2. Otherwise it simulates the contract's upgrade call with the hash of **another project's wasm** that is already on the network. The simulation returns the ledger entries as they would be afterwards. We say "can replace" only when the contract's own entry then runs that other wasm.
+3. The simulation also returns the authorizations the call asked for. For an account, we read its signers and weights from Horizon and count how many must sign to reach its medium threshold, the one Soroban uses.
+4. A token built into Stellar has no code of its own to replace. If its admin is a contract, we ask about that contract instead (PYUSD and USDC).
+
+Named contracts, 22 December 2026, ledgers 66,122,514 to 66,122,517. Token addresses come from the issuers' own stellar.toml files; for PYUSD and USDC the file lists the asset and the address follows from it. Amounts are Horizon's totals or the contract's `total_supply()`. Everything is in [numbers.json](../numbers.json) under `exposure`; `node scripts/exposure.mjs` measures it again.
+
+Every contract that emitted an event in the 17,280 ledgers up to 01:29 UTC on 22 December 2026 (ledgers 66,105,031 to 66,122,311, 24 hours), if it runs its own wasm:
+
+| Answer | Contracts |
+|---|---|
+| Nobody: the code never calls the function | 490 |
+| **One on-chain signer, one call** | **101** (57 different builds, 42 different accounts) |
+| Several signers of one account together | 31 |
+| Another contract, or the contract's own signing rule, decides | 72 |
+| Not in one call: a first call is accepted, and the code can change in a later step | 196 |
+| No answer: the simulated upgrade was refused, or nobody can sign for its admin account | 52 |
+| All | 942 |
+
+What this does not show: who holds a key, or how. "One signer" is one key on the chain; behind it may be a split key or secure hardware. It shows the easiest way in that we found, so a contract may have others. A contract whose upgrade was refused in simulation (for example Ondo's USDY admin contract, error #1086) is counted as no answer, not as safe or unsafe. We store counts only, not a list of the 101.
 
 ## Same stolen key, two vaults
 
