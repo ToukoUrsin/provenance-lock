@@ -9,19 +9,6 @@ It is for teams with an upgradeable contract on Stellar: lending pools, oracles,
 - Code: https://github.com/ToukoUrsin/provenance-lock
 - Run it yourself: `npm install && npm run demo` (Node 22.12+ only; about a minute)
 
-## Lock a contract you already run
-
-```
-npx provenance-lock lock --contract C... --repo OWNER/REPO --guardian G...
-npx provenance-lock handover
-```
-
-The first command reads your newest release and its proof, and creates an account that accepts only builds like it. The second makes that account your contract's admin. Your code does not change, and your old admin key can no longer install anything alone.
-
-The site shows the plan and the command for any contract you paste in. For PYUSD's admin contract, SolvBTC, deJTRSY and deJAAA we also made new contracts from exactly their mainnet code on a local test network and locked them: a backdoor signed with the admin key was refused, and an approved release installed. In a second count, 62 of 95 one-signer contracts could be locked as they are.
-
-`npx provenance-lock practice` gives you a testnet contract to try it on. The whole path took 60 seconds from a fresh clone.
-
 ## The problem
 
 We simulated upgrades on mainnet with another project's code and read whose signature they asked for. PYUSD's admin contract, which can mint the token (101.8 million on Stellar) and sets its mint limits, asks for one signer. So do SolvBTC, deJTRSY and deJAAA. USDC's asks for 2 of 4. Of the 942 contracts with their own code active on mainnet in 24 hours, one signer can replace the code of **101** in one call.
@@ -35,6 +22,19 @@ It has gone wrong elsewhere. In October 2024 malware fooled Radiant Capital's si
 A locked contract asks for one more thing: GitHub's signed proof that the new wasm was built by your repository's release workflow. The contract checks that proof itself, on-chain.
 
 We gave the same stolen key to two testnet vaults holding 5,000 test XLM each. The [plain vault](https://stellar.expert/explorer/testnet/contract/CD54POZNTYQ463PZQPYBLIMI6VOFVBGONEIV7GT5MOQXTAOYVFNVZGHP) took the backdoor and was emptied. The [locked vault](https://stellar.expert/explorer/testnet/contract/CBIEAS76URWTT6CCKBTSUI7PUX2B5NRBC4REVAZOAU7SPA5BUP447SUQ) refused it and still holds every coin.
+
+## Lock a contract you already run
+
+```
+npx provenance-lock lock --contract C... --repo OWNER/REPO --guardian G...
+npx provenance-lock handover
+```
+
+These work on testnet today. The first reads your newest release and its proof, and creates an account that accepts only builds like it. The second makes that account your contract's admin. Your code does not change, and your old admin key can no longer install anything alone.
+
+The site shows the plan and the command for any contract you paste in. For PYUSD's admin contract, SolvBTC, deJTRSY and deJAAA we also made new contracts from exactly their mainnet code on a local test network and locked them: a backdoor signed with the admin key was refused, and an approved release installed. In a second count, 62 of 95 one-signer contracts could be locked as they are.
+
+`npx provenance-lock practice` gives you a testnet contract to try it on. The whole path took 60 seconds from a fresh clone.
 
 ## Try to break it
 

@@ -215,7 +215,7 @@ function Legacy({ s, busy, run, result }: { s: State | null; busy: string; run: 
       {s?.reflector && (
         <div className="reflector">
           <b>A real project's release, locked as-is (our testnet copy)</b>
-          <p>Reflector's own attested oracle release v{s.reflector.before} runs on our testnet copy with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed.</p>
+          <p>Reflector's own attested oracle release v{s.reflector.before} runs on our testnet copy with a Provenance Account as admin, pinned to Reflector's repository and release workflow. A backdoor upgrade failed; Reflector's real next release v{s.reflector.after} passed the guardian and installed. No line of Reflector's code changed. The account was made admin when we set the copy up; Reflector's live oracles have no call that hands that role over, so they would need one ordinary upgrade first.</p>
           <div className="links">
             <a className="tx" href={`${s.explorer}/contract/${s.reflector.oracle}`} target="_blank" rel="noreferrer">Oracle ↗</a>
             <Tx s={s} hash={s.reflector.backdoor} label="Backdoor refused" />{(s.reflector as any).sibling && <Tx s={s} hash={(s.reflector as any).sibling} label="Beam contract instead: refused" />}
@@ -510,7 +510,7 @@ function LockPlan({ plan, network }: { plan: any; network: string }) {
 function Exposure({ x }: { x: any }) {
   if (!x?.census) return null;
   const c = x.census;
-  return <p className="sub small">In the 24 hours to {new Date(c.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}, {c.wasm_contracts.toLocaleString('en-US')} contracts with their own code were active on mainnet. One on-chain signer can replace the code of {c.one_signer} of them in one call. {c.cannot_change} can never change. <code>node scripts/exposure.mjs --census</code></p>;
+  return <p className="sub small">In the 24 hours to {new Date(c.to).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })}, {c.wasm_contracts.toLocaleString('en-US')} contracts with their own code were active on mainnet. One on-chain signer can replace the code of {c.one_signer} of them in one call. {c.cannot_change} can never change. {x.second_count ? `In a second count the same day it was ${x.second_count.one_signer} of ${x.second_count.wasm_contracts}, and the command above could lock ${x.second_count.one_signer_lockable} of those ${x.second_count.one_signer} as they are. ` : ''}<code>node scripts/exposure.mjs --census</code></p>;
 }
 
 function Check() {
@@ -704,7 +704,7 @@ export function App() {
       {nums.census?.live?.length > 0 && (
         <section className="panel">
           <h2>Who can lock their upgrades today</h2>
-          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds are uploaded to Stellar mainnet. They are not users of this project. Their release process already makes the proof; where a contract's upgrade is admin-gated, a Provenance Account as admin locks it without a code change.</p>
+          <p className="sub">These teams already ship builds that GitHub Actions attested, and those exact builds are uploaded to Stellar mainnet. They are not users of this project. Their release process already makes the proof; where a contract has one admin and a call that hands the role over, a Provenance Account as admin locks it without a code change.</p>
           <ul className="teams">
             {Object.entries((nums.census.live as { repo: string }[]).reduce((m: Record<string, number>, l) => ((m[l.repo] = (m[l.repo] ?? 0) + 1), m), {}))
               .sort((a, b) => b[1] - a[1])
