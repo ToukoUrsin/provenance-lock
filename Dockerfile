@@ -16,7 +16,7 @@ COPY packages/cli/package.json packages/cli/
 COPY web/package.json web/
 RUN npm install --omit=dev --no-audit --no-fund -w packages/cli -w web
 COPY packages packages
-COPY deploy/testnet.json deploy/testnet.json
+COPY deploy/testnet.json deploy/live-code.json deploy/
 COPY fixtures fixtures
 COPY numbers.json* ./
 COPY web/server.mjs web/api.mjs web/

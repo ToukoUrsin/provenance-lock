@@ -12,7 +12,8 @@
 import { gh } from './github.mjs';
 
 /** @returns {Promise<{approve: boolean, reason: string, commit: string|null}>} */
-export async function review(/** @type {string} */ repo, /** @type {string} */ tag, /** @type {any} */ snap, /** @type {{installed?: string}} */ opts = {}) {
+export async function review(/** @type {string} */ repo, /** @type {string} */ tag, /** @type {any} */ snap, /** @type {{installed?: string, label?: string}} */ opts = {}) {
+  const what = opts.label ?? tag;
   const rels = snap?.repo === repo ? snap.releases : null;
   const s = rels ? rels.find((/** @type {any} */ r) => r.tag === tag) : null;
   let onMain = s?.on_main;
@@ -35,7 +36,7 @@ export async function review(/** @type {string} */ repo, /** @type {string} */ t
     const i = main.findIndex((/** @type {any} */ r) => r.tag === tag), j = main.findIndex((/** @type {any} */ r) => r.tag === opts.installed);
     newer = i >= 0 && j >= 0 ? i < j && main[i].commit !== main[j].commit : null;
   }
-  if (!onMain) return { approve: false, reason: `${tag} points at a commit that was never merged into ${def}.`, commit };
-  if (newer === false) return { approve: false, reason: `${tag} is on ${def}, but its commit is not newer than the installed release ${opts.installed}: an old build re-tagged.`, commit };
-  return { approve: true, reason: `${tag} is a commit on the default branch (${def})${newer ? `, newer than the installed ${opts.installed}` : ''}.`, commit };
+  if (!onMain) return { approve: false, reason: opts.label ? `${what} was never merged into ${def}.` : `${tag} points at a commit that was never merged into ${def}.`, commit };
+  if (newer === false) return { approve: false, reason: `${what} is on ${def}, but its commit is not newer than the installed release ${opts.installed}: an old build re-tagged.`, commit };
+  return { approve: true, reason: opts.label ? `${what} is merged into ${def}${newer ? `, and newer than the installed ${opts.installed}` : ''}.` : `${tag} is a commit on the default branch (${def})${newer ? `, newer than the installed ${opts.installed}` : ''}.`, commit };
 }

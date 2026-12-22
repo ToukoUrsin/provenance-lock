@@ -14,6 +14,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { xdr, Address } from '@stellar/stellar-sdk';
 import { network, instanceExecutable, read } from '../packages/cli/src/soroban.mjs';
 import { whoCanReplace, oneSigner } from '../packages/cli/src/who.mjs';
+import { planLock } from '../packages/cli/src/plan.mjs';
 
 const args = process.argv.slice(2);
 const ids = args.filter((a) => /^C[A-Z2-7]{55}$/.test(a));
@@ -41,12 +42,12 @@ async function supply(/** @type {any} */ t) {
 
 async function rpc(/** @type {string} */ method, /** @type {any} */ params) {
   let last;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 8; i++) {
     try {
       const j = await (await fetch(net.rpc, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(20000) })).json();
       if (j.error) throw new Error(j.error.message);
       return j.result;
-    } catch (e) { last = e; await new Promise((r) => setTimeout(r, 1500 * (i + 1))); }
+    } catch (e) { last = e; await new Promise((r) => setTimeout(r, 2000 * (i + 1))); }
   }
   throw last;
 }
@@ -89,6 +90,8 @@ async function census() {
     answers.push(w);
     if (answers.length % 100 === 0) console.log(`${answers.length} of ${own.length}`);
   });
+  // For each one-signer contract: does a simulated hand-over exist, so `provenance-lock lock` can lock it as it is?
+  await pool(answers.filter(oneSigner), 4, async (w) => { for (let i = 0; i < 3; i++) try { w.plan = await planLock(net, w.id, { who: w }); break; } catch { await new Promise((r) => setTimeout(r, 2000)); } });
   return tally(answers, { from: first, to: last, ledgers: [start, end] });
 }
 
@@ -103,6 +106,8 @@ export function tally(/** @type {any[]} */ answers, /** @type {any} */ span) {
     one_signer: one.length,
     one_signer_builds: new Set(one.map((w) => w.wasm)).size,
     one_signer_accounts: new Set(one.map((w) => w.path.authorisers[0].address)).size,
+    one_signer_lockable: one.filter((w) => w.plan?.possible).length,
+    one_signer_not_lockable: one.filter((w) => !w.plan?.possible).reduce((/** @type {Record<string, number>} */ m, w) => { const why = String(w.plan?.reason ?? 'not checked').replace(/ \(.*?\)|".*?"|\bG[A-Z2-7]{55}\b/g, '').split('. ')[0]; m[why] = (m[why] ?? 0) + 1; return m; }, {}),
     several_signers: count((w) => w.verdict === 'replaceable' && !oneSigner(w) && w.path.authorisers.every((/** @type {any} */ a) => a.type === 'account' && a.needed)),
     contract_decides: count((w) => w.verdict === 'replaceable' && w.path.authorisers.some((/** @type {any} */ a) => a.type === 'contract')),
     two_steps: count((w) => w.verdict === 'staged'),

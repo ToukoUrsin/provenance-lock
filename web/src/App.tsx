@@ -465,6 +465,43 @@ function WhoCard({ r }: { r: any }) {
       </div>
       {oneKey && <p className="small muted">This shows what the network would accept, not a flaw or a theft. The chain cannot show how that key is kept: it may be split between people or held in secure hardware.</p>}
       {r.attestation && !r.locked && <p className="small">GitHub Actions built this code: {r.attestation.repo}, {r.attestation.release}. The team could require that proof on-chain today.</p>}
+      <LockPlan plan={r.plan} network={r.network} />
+    </div>
+  );
+}
+
+const SETUP_LINE = `git clone ${REPO_URL} && cd provenance-lock && npm install`;
+
+function Commands({ lines }: { lines: string[] }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(lines.join('\n')); setCopied(true); window.setTimeout(() => setCopied(false), 1800); } catch { /* the text can still be selected */ }
+  };
+  return (
+    <div className="commands">
+      <pre className="snippet">{lines.join('\n')}</pre>
+      <button type="button" onClick={() => void copy()} aria-live="polite">{copied ? 'Copied' : 'Copy'}</button>
+    </div>
+  );
+}
+
+/** How the contract just checked could be locked as it is: the calls, and the command that runs them (packages/cli/src/plan.mjs). */
+function LockPlan({ plan, network }: { plan: any; network: string }) {
+  if (!plan) return null;
+  if (!plan.possible) return <div className="lockplan"><h3>Locking it</h3><p>{plan.reason}</p></div>;
+  const steps = plan.steps as { call: string; signedBy: string }[];
+  const main = network === 'mainnet';
+  const accepts = steps.length > 1 && !steps[steps.length - 1].signedBy.startsWith('G');
+  return (
+    <div className="lockplan">
+      <h3>It can be locked without changing its code</h3>
+      <p>Its admin hands the role to a Provenance Account{steps.length > 1 ? ' in these calls' : ' in one call'}. {accepts ? 'We simulated all but the last just now; the last needs the others first.' : 'We simulated it just now.'}</p>
+      <ol>{steps.map((x, i) => <li key={i}><code>{x.call}</code><span className="muted">{x.signedBy.startsWith('G') ? `signed by ${short(x.signedBy, 5)}` : `signed by ${x.signedBy}`}</span></li>)}</ol>
+      {plan.tried && <p>We ran these calls on a new contract made from exactly this code, on {plan.tried === 'testnet' ? 'testnet' : 'a local test network'}. A backdoor signed with the admin key was refused, and an approved release installed.</p>}
+      <Commands lines={[SETUP_LINE, plan.command]} />
+      <p className="small muted">{main
+        ? 'The lock is not audited, so on mainnet this command prints the plan and sends nothing. The same command locks testnet contracts for real.'
+        : `It reads the rules from your own release, creates the account and shows what comes next. ${plan.repo ? '' : 'Put in your repository and '}${plan.repo ? 'Put in ' : ''}the guardian's address: a second key, held by someone else.`}</p>
     </div>
   );
 }
@@ -595,7 +632,7 @@ export function App() {
       <section className="hero">
         <h1>Steal the admin key.<br />Still can't change the code.</h1>
         <p className="lede">
-          On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD. <a href="#check">Check any contract</a>. Provenance Lock makes a contract also ask for GitHub's signed proof that the new code was built from its team's own release.
+          On Stellar mainnet today, one on-chain signer can replace the code of the contract that can mint PYUSD, and of the SolvBTC, deJTRSY and deJAAA tokens. <a href="#check">Check any contract</a>. Provenance Lock makes a contract also ask for GitHub's signed proof that the new code was built from its team's own release.
         </p>
         <div className={`stage ${stamp ? 'stamped' : ''}`}>
           <Fleet s={s} flip={flip} />
@@ -691,7 +728,9 @@ export function App() {
 
       <section className="panel">
         <h2>Lock your own contract</h2>
-        <p className="sub">One call in your upgrade function, after your admin check.</p>
+        <p className="sub"><b>Already deployed:</b> no code change. The command creates a Provenance Account with the rules of your own release, then hands it the admin role. No contract at hand? <code>npx provenance-lock practice</code> makes one on testnet.</p>
+        <Commands lines={[SETUP_LINE, 'npx provenance-lock lock --contract C... --repo OWNER/REPO --guardian G...', 'npx provenance-lock handover', 'npx provenance-lock attack    # your real admin key, refused']} />
+        <p className="sub" style={{ marginTop: 22 }}><b>New contract:</b> one call in your upgrade function, after your admin check.</p>
         <pre className="snippet">{`provenance_lock::require_attested_upgrade(&env, &verifier, &policy, &wasm_hash, &bundle);`}</pre>
         <p className="sub small">Or own a CAP-85 fleet: every member follows one executable that changes only through this check. <a href={REPO_URL} target="_blank" rel="noreferrer">How it works ↗</a></p>
       </section>

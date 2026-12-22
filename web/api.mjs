@@ -13,10 +13,13 @@ import { review } from '../packages/cli/src/guardian.mjs';
 import { legacyDemo, deployAccount } from '../packages/cli/src/account.mjs';
 import { friendbot } from '../packages/cli/src/soroban.mjs';
 import { whoCanReplace } from '../packages/cli/src/who.mjs';
+import { planLock, describe, lockCommand } from '../packages/cli/src/plan.mjs';
 
 const ROOT = new URL('../', import.meta.url);
 let st = JSON.parse(await readFile(new URL(process.env.DEPLOY_FILE ?? 'deploy/testnet.json', ROOT), 'utf8'));
 const numbers = existsSync(new URL('numbers.json', ROOT).pathname) ? JSON.parse(await readFile(new URL('numbers.json', ROOT), 'utf8')) : {};
+/** Mainnet code we have locked a copy of (scripts/lock-live-code.mjs). */
+const tried = JSON.parse(await readFile(new URL('deploy/live-code.json', ROOT), 'utf8'));
 const net = network('testnet');
 const mainnet = network('mainnet');
 
@@ -179,8 +182,23 @@ function who(/** @type {string} */ id, /** @type {string} */ which) {
   return value;
 }
 
-/** Our own testnet accounts that sign an upgrade only for an attested release. */
-const provenanceAccounts = () => [st.legacy?.account, st.reflector?.account, st.vaults?.locked?.admin, ...[...own.values()].map((s) => s.st.legacy.account)].filter(Boolean);
+/** Is every signer of the upgrade a Provenance Account? Known by its code, so contracts locked from the command line count too. */
+async function signedByLock(/** @type {any} */ w) {
+  const signers = (w.path?.authorisers ?? []).map((/** @type {any} */ a) => a.address);
+  if (!signers.length || signers.some((/** @type {string} */ a) => !a.startsWith('C'))) return false;
+  const entries = await ledgerEntriesRaw(net, signers.map(instanceKey));
+  return entries.length === signers.length && entries.every((/** @type {any} */ e) => instanceExecutable(e.data).wasm === net.accountWasm);
+}
+
+/** How this contract could be locked, for one whose code an account can replace. Read-only, like the check itself. */
+async function lockPlan(/** @type {any} */ w, /** @type {string} */ which) {
+  const target = w.verdict === 'builtin' && w.controlled ? w.controlled : w;
+  if (target.verdict !== 'replaceable' || target.path.authorisers.some((/** @type {any} */ a) => a.type !== 'account')) return null;
+  const p = await within(planLock(which === 'mainnet' ? mainnet : net, target.id, { who: target }), 20000, 'The plan').catch(() => null);
+  if (!p) return null;
+  if (!p.possible) return { possible: false, reason: p.reason };
+  return { possible: true, contract: p.contract, steps: describe(p.steps ?? []), command: lockCommand(which, p.contract, index.get(target.wasm)?.repo ?? null), tried: tried.contracts.some((/** @type {any} */ c) => c.wasm === target.wasm) ? tried.network : null, repo: index.get(target.wasm)?.repo ?? null };
+}
 
 /** What runs a contract (mainnet or testnet), who can replace that code, and whether a public GitHub attestation names it. */
 async function check(/** @type {string} */ id, /** @type {string} */ which) {
@@ -195,10 +213,11 @@ async function check(/** @type {string} */ id, /** @type {string} */ which) {
     return { id, network: which, found: true, kind: 'fleet-member', fleet: st.fleet, wasm: cur, attestation: { repo: st.demo_repo, release: `v${v}`, asset: 'vault.wasm' }, indexSize: index.size };
   }
   const w = await who(id, which);
-  const locked = which === 'testnet' && !!w.path?.authorisers?.some((/** @type {any} */ a) => provenanceAccounts().includes(a.address));
+  const locked = which === 'testnet' && (await signedByLock(w));
+  const plan = locked ? null : await lockPlan(w, which);
   const role = which === 'testnet' ? { [st.fleet]: 'the demo fleet contract, which holds the lock for its members', [st.verifier]: 'the shared verifier contract' }[id] : undefined;
-  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', who: w, locked, role: role ?? null, wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
-  return { id, network: which, found: true, kind: exe.kind, who: w };
+  if (exe.kind === 'wasm') return { id, network: which, found: true, kind: 'wasm', who: w, locked, plan, role: role ?? null, wasm: exe.wasm, attestation: index.get(exe.wasm) ?? null, indexSize: index.size };
+  return { id, network: which, found: true, kind: exe.kind, who: w, plan };
 }
 
 

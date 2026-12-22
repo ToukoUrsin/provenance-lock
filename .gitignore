@@ -10,3 +10,5 @@ deploy/keys.*.json
 deploy/local.json
 out/
 .ghtok
+provenance-lock.env
+provenance-lock.json

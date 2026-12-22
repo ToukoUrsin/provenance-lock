@@ -21,6 +21,7 @@ const SETUP = {
   },
   // On testnet: Reflector's attested oracle build and our own verifier.
   testnet: { rpcs: ['https://soroban-testnet.stellar.org'], horizon: 'https://horizon-testnet.stellar.org', probes: ['25fc306065cbb9b05461db78ec259802cb916053ba5b3ab911b0a72dd1a81439', '19b6e9ddee70c11bdd16e2791ed2a3246d9996d7fbe891c9ac2c8690e6fd9b9f'] },
+  local: { rpcs: ['http://localhost:8000/rpc'], horizon: 'http://localhost:8000', probes: ['d31fde95a91b1821813eb1a975067e0f9e57b67e68b03e8a10890a024f9898fc'] },
 };
 /** Host functions that change the calling contract's executable: module "l", export names from env.json. */
 const REPLACERS = ['6', 'j'];
@@ -35,9 +36,9 @@ const MAX_SIMS = 24;
 /** Contract code by hash: it never changes, so a census reads each build once. */
 const codeCache = new Map();
 
-async function rpcCall(/** @type {Net} */ net, /** @type {string} */ method, /** @type {any} */ params) {
+export async function rpcCall(/** @type {Net} */ net, /** @type {string} */ method, /** @type {any} */ params) {
   let last;
-  for (const url of SETUP[/** @type {'mainnet'|'testnet'} */ (net.name)].rpcs) {
+  for (const url of SETUP[/** @type {keyof typeof SETUP} */ (net.name)].rpcs) {
     try {
       const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }), signal: AbortSignal.timeout(12000) });
       const j = await r.json();
@@ -48,7 +49,8 @@ async function rpcCall(/** @type {Net} */ net, /** @type {string} */ method, /**
   throw last;
 }
 
-const instanceKey = (/** @type {string} */ id) =>
+/** The ledger key of a contract's instance (base64). */
+export const instanceKey = (/** @type {string} */ id) =>
   xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(id).toScAddress(), key: xdr.ScVal.scvLedgerKeyContractInstance(), durability: xdr.ContractDataDurability.persistent })).toXDR('base64');
 const codeKey = (/** @type {string} */ hash) => xdr.LedgerKey.contractCode(new xdr.LedgerKeyContractCode({ hash: Buffer.from(hash, 'hex') })).toXDR('base64');
 
@@ -80,18 +82,19 @@ export function canReplaceItself(/** @type {Buffer} */ wasm) {
   return false;
 }
 
-const addressesIn = (/** @type {any} */ x) => [...new Set(JSON.stringify(x).match(/\b[GC][A-Z2-7]{55}\b/g) ?? [])];
+/** Every account and contract address inside a decoded value. */
+export const addressesIn = (/** @type {any} */ x) => [...new Set(JSON.stringify(x).match(/\b[GC][A-Z2-7]{55}\b/g) ?? [])];
 
 /** Raw SorobanAuthorizationEntry: whose signature the call asked for (null: the transaction's own source). */
-function authAddress(/** @type {string} */ b64) {
+export function authAddress(/** @type {string} */ b64) {
   const b = Buffer.from(b64, 'base64');
   if (b.readUInt32BE(0) === 0) return null;
   return b.readUInt32BE(4) === 0 ? StrKey.encodeEd25519PublicKey(b.subarray(12, 44)) : StrKey.encodeContract(b.subarray(8, 40));
 }
 
 /** How many of an account's signers must sign a contract call (Soroban asks for the medium threshold). */
-async function account(/** @type {Net} */ net, /** @type {string} */ address) {
-  const r = await fetch(`${SETUP[/** @type {'mainnet'|'testnet'} */ (net.name)].horizon}/accounts/${address}`, { signal: AbortSignal.timeout(12000) });
+export async function account(/** @type {Net} */ net, /** @type {string} */ address) {
+  const r = await fetch(`${SETUP[/** @type {keyof typeof SETUP} */ (net.name)].horizon}/accounts/${address}`, { signal: AbortSignal.timeout(12000) });
   if (r.status === 404) return { address, type: /** @type {const} */ ('account'), needed: null, signers: 0, threshold: 1, homeDomain: null }; // no such account: nobody can sign for it
   if (!r.ok) throw new Error(`Horizon ${r.status} for ${address}`);
   const j = await r.json();
@@ -117,6 +120,27 @@ function argument(/** @type {any} */ type, /** @type {string} */ hash, /** @type
   return null;
 }
 
+/** The wasm module behind a hash, or null when its code is archived. */
+export async function wasmOf(/** @type {Net} */ net, /** @type {string} */ wasmHash) {
+  const hit = codeCache.get(wasmHash);
+  if (hit) return hit;
+  const code = await rpcCall(net, 'getLedgerEntries', { keys: [codeKey(wasmHash)] });
+  if (!code.entries?.length) return null;
+  const wasm = Buffer.from(codeOf(Buffer.from(code.entries[0].xdr, 'base64')));
+  if (codeCache.size > 100) codeCache.clear();
+  codeCache.set(wasmHash, wasm);
+  return wasm;
+}
+
+/** A module's public functions, from the interface stored in the wasm. */
+export const functionsOf = (/** @type {Buffer} */ wasm) => contractNs.Spec.fromWasm(wasm).funcs().map((/** @type {any} */ f) => ({ name: String(f.name), inputs: f.inputs, outputs: f.outputs }));
+
+/** Simulates one call from an account that does not exist: nothing is signed, nothing is sent. */
+export function simulateCall(/** @type {Net} */ net, /** @type {string} */ id, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args) {
+  const tx = new TransactionBuilder(new Account(Keypair.random().publicKey(), '0'), { fee: '100', networkPassphrase: net.passphrase }).addOperation(new Contract(id).call(fn, ...args)).setTimeout(60).build();
+  return rpcCall(net, 'simulateTransaction', { transaction: tx.toXDR() });
+}
+
 /**
  * @param {Net} net @param {string} id a contract address (C...)
  * @returns {Promise<any>} verdict: fixed | replaceable | staged | unsure | builtin | shared | missing
@@ -139,25 +163,14 @@ export async function whoCanReplace(net, id, depth = 0) {
   if (exe.kind === 'external-ref') return { ...base, verdict: 'shared', owner: addressesIn(JSON.parse(JSON.stringify(stored)).contract_data?.val?.contract_instance?.executable ?? {})[0] ?? null };
 
   const wasmHash = /** @type {string} */ (exe.wasm);
-  let wasm = codeCache.get(wasmHash);
-  if (!wasm) {
-    const code = await rpcCall(net, 'getLedgerEntries', { keys: [codeKey(wasmHash)] });
-    if (!code.entries?.length) return { ...base, wasm: wasmHash, verdict: 'unsure', reason: 'Its code is archived, so it cannot be simulated.', functions: [] };
-    wasm = Buffer.from(codeOf(Buffer.from(code.entries[0].xdr, 'base64')));
-    if (codeCache.size > 100) codeCache.clear();
-    codeCache.set(wasmHash, wasm);
-  }
+  const wasm = await wasmOf(net, wasmHash);
+  if (!wasm) return { ...base, wasm: wasmHash, verdict: 'unsure', reason: 'Its code is archived, so it cannot be simulated.', functions: [] };
   if (!canReplaceItself(wasm)) return { ...base, wasm: wasmHash, verdict: 'fixed' };
 
-  const source = new Account(Keypair.random().publicKey(), '0');
   let sims = 0;
-  const simulate = (/** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args) => {
-    sims++;
-    const tx = new TransactionBuilder(new Account(source.accountId(), '0'), { fee: '100', networkPassphrase: net.passphrase }).addOperation(new Contract(id).call(fn, ...args)).setTimeout(60).build();
-    return rpcCall(net, 'simulateTransaction', { transaction: tx.toXDR() });
-  };
+  const simulate = (/** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args) => { sims++; return simulateCall(net, id, fn, args); };
 
-  const fns = contractNs.Spec.fromWasm(wasm).funcs().map((/** @type {any} */ f) => ({ name: String(f.name), inputs: f.inputs }));
+  const fns = functionsOf(wasm);
   const upgrades = fns.filter((f) => UPGRADE_NAME.test(f.name)).sort((a, b) => Number(b.name === 'upgrade') - Number(a.name === 'upgrade'));
   const functions = upgrades.map((f) => `${f.name}(${f.inputs.map((/** @type {any} */ i) => String(i.name)).join(', ')})`);
 
@@ -169,7 +182,7 @@ export async function whoCanReplace(net, id, depth = 0) {
   }
   const candidates = [...new Set(known)].slice(0, 8);
 
-  const probe = SETUP[/** @type {'mainnet'|'testnet'} */ (net.name)].probes.find((h) => h !== wasmHash) ?? wasmHash;
+  const probe = SETUP[/** @type {keyof typeof SETUP} */ (net.name)].probes.find((h) => h !== wasmHash) ?? wasmHash;
   /** @type {Path[]} */
   const paths = [];
   /** @type {Path[]} */
@@ -181,7 +194,7 @@ export async function whoCanReplace(net, id, depth = 0) {
     const odd = f.inputs.find((/** @type {any} */ i) => argument(i.type, probe, id) === null);
     if (odd) { reason ||= `${f.name} also asks for "${String(odd.name)}", which we cannot make up.`; continue; }
     const wantsAddress = f.inputs.some((/** @type {any} */ i) => i.type.type === 'scSpecTypeAddress');
-    for (const a of wantsAddress ? candidates : [source.accountId()]) {
+    for (const a of wantsAddress ? candidates : [id]) {
       if (sims >= MAX_SIMS) break;
       const r = await simulate(f.name, f.inputs.map((/** @type {any} */ i) => argument(i.type, probe, a)));
       if (r.error) { reason ||= `${f.name} was refused in simulation: ${/Error\([^)]*\)/.exec(r.error)?.[0] ?? 'error'}.`; continue; }

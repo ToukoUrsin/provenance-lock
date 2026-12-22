@@ -5,8 +5,12 @@ import {
 } from '@stellar/stellar-sdk';
 
 export const NETWORKS = {
-  testnet: { rpc: 'https://soroban-testnet.stellar.org', passphrase: Networks.TESTNET, friendbot: 'https://friendbot.stellar.org', explorer: 'https://stellar.expert/explorer/testnet' },
-  mainnet: { rpc: 'https://mainnet.sorobanrpc.com', passphrase: Networks.PUBLIC, friendbot: '', explorer: 'https://stellar.expert/explorer/public' },
+  testnet: { rpc: 'https://soroban-testnet.stellar.org', passphrase: Networks.TESTNET, friendbot: 'https://friendbot.stellar.org', explorer: 'https://stellar.expert/explorer/testnet',
+    // The shared verifier (no admin, no upgrade function) and the Provenance Account's code: contracts/verifier and contracts/provenance-account as built by `make wasm`.
+    verifier: 'CBJMKHQYZ5EICXFZ67Q667R2AZFJNMKOLRTGYBE6PPPAHNT4WMO5M6CO', accountWasm: '3ab4500aeca933ecd29da5d31874558c39d7c54c332dda373ac28250b7a799bc' },
+  mainnet: { rpc: 'https://mainnet.sorobanrpc.com', passphrase: Networks.PUBLIC, friendbot: '', explorer: 'https://stellar.expert/explorer/public', verifier: null, accountWasm: null },
+  /** A local network (stellar/quickstart --local), for tests. */
+  local: { rpc: 'http://localhost:8000/rpc', passphrase: Networks.STANDALONE, friendbot: 'http://localhost:8000/friendbot', explorer: 'local', verifier: /** @type {string | null} */ (null), accountWasm: /** @type {string | null} */ (null) },
 };
 
 /** @param {keyof typeof NETWORKS} name */
@@ -163,7 +167,11 @@ export async function simulate(/** @type {Net} */ net, /** @type {Keypair} */ si
 export const call = (/** @type {string} */ id, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ ...args) => new Contract(id).call(fn, ...args);
 
 export async function uploadWasm(/** @type {Net} */ net, /** @type {Keypair} */ signer, /** @type {Buffer} */ wasm) {
-  const r = await submit(net, signer, Operation.uploadContractWasm({ wasm }));
+  // Testnet sometimes prices storage so high that one upload costs more than a transaction may pay.
+  const r = await submit(net, signer, Operation.uploadContractWasm({ wasm })).catch((e) => {
+    const asked = /exceeds the maximum uint32 value .*Got (\d+)/.exec(String(e?.message));
+    throw asked ? new Error(`${net.name} asks ${Math.round(Number(asked[1]) / 1e7)} XLM to store this ${Math.round(wasm.length / 1024)} KB wasm right now, more than one transaction can pay. Try again later.`) : e;
+  });
   if (!r.ok) throw new Error(`upload failed ${r.hash}`);
   return { ...r, wasmHash: Buffer.from(r.value).toString('hex') };
 }

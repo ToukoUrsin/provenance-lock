@@ -1,0 +1,157 @@
+{
+ "at": "2026-12-22T12:04:55.817Z",
+ "network": "local (stellar/quickstart)",
+ "note": "New contracts made by scripts/lock-live-code.mjs from the wasm of the named mainnet contracts, with test keys. The issuers are not involved.",
+ "contracts": [
+  {
+   "name": "PYUSD's admin contract",
+   "mainnet": "CAKBVGHJIK2HPP5JPT2UOP27O2IMKIUUCFGP3LOOMGCZLE3NP73Z44H6",
+   "wasm": "ae68869840391da72e9db3e07a5c3271a645b67101c0ef097ba9604f07823ad0",
+   "contract": "CA67STSWBRNUCQIQG3YSGDZRQPYUD5JCUIVCGHGU6JLIJVQ2HISKRTBK",
+   "account": "CAAISIO7SEL5DUH5XPQLIBZ632HJPD7XBICPESLJWJFO3WB2IFX7SBEK",
+   "handover": [
+    "transfer_admin_role(the account, live_until_ledger)",
+    "accept_admin_transfer()"
+   ],
+   "locked": true,
+   "backdoor": "NotStaged (#31)",
+   "installed": "v2.1.0",
+   "txs": {
+    "handover": [
+     {
+      "fn": "transfer_admin_role",
+      "tx": "be2526723445cba70e057abfad7090e153d845831e5b10c628e55effab304930"
+     },
+     {
+      "fn": "accept_admin_transfer",
+      "tx": "e23794d05e1b09d7ef980b99d1e27de9903def35c787cf2915dd68d7c8565a7d"
+     }
+    ],
+    "attack": "31d6d111a785cb767d938f7c7dbee7653c16e859da507521073c2ea499964e94",
+    "stage": "11450d456cf61852f54d70c1bfce328d3ea1bb65da6e2016428ed54c2da04112",
+    "approve": "9ad25808513e3696b0125abf30d65f774910a2e6fd503fbec37054d9079d72c9",
+    "upgrade": "29fe1da3df232b26a7add468f66182c8907426f46d6d30803915482d4a35bebb"
+   }
+  },
+  {
+   "name": "SolvBTC",
+   "mainnet": "CBIJBDNZNF4X35BJ4FFZWCDBSCKOP5NB4PLG4SNENRMLAPYG4P5FM6VN",
+   "wasm": "f11078394fd06b3992b4274611a7c47809707bdce61254cffa6dd40fcaad364f",
+   "contract": "CDWCEQAB5R4QOL4XMFWX46EOERA4HASKXRYUVEGQ4ZBOK2TPEMTPMTP6",
+   "account": "CATU2T4RMXUKDZDCTYWLQAYHGW5PXOWUUQLVDY4LQPOVQUSAI5PYLXXG",
+   "handover": [
+    "transfer_ownership(the account, live_until_ledger)",
+    "accept_ownership()"
+   ],
+   "locked": true,
+   "backdoor": "NotStaged (#31)",
+   "installed": "v2.1.0",
+   "txs": {
+    "handover": [
+     {
+      "fn": "transfer_ownership",
+      "tx": "a9dadadae515e082f1f1ec2cf07e13df9af38e1c876a293d1fd3076939b842ab"
+     },
+     {
+      "fn": "accept_ownership",
+      "tx": "afcbc3b774170355b6625e0d6c47074fcdd9360985fcd993a7a0cf03011c92c5"
+     }
+    ],
+    "attack": "d1586ba1b4cba3ac06f9c7bdc6440dde0f0496ef7adad8bcf37285c8e291c0aa",
+    "stage": "a8ff2962ea296ca840d7b7a778f679ed1febafe5cc5a75dcd171fd278304d95e",
+    "approve": "aac45d0d0582160a84b72543b481157a6cf57fbe3436127f54542ec39dd821d5",
+    "upgrade": "e88fcb56a616b66f37c3e4c0d337c15454a26a0335525cf5674db5e7742686a3"
+   }
+  },
+  {
+   "name": "deJTRSY",
+   "mainnet": "CBI7UCH5KGSVQRO5H4SUCZUTZABCITZLRHQQZTWL2TK4RZ72TAR6IHRV",
+   "wasm": "5afd1577414b3183f73b1bff0b53611ab7ba71fc3948c874e588d56496a1677d",
+   "contract": "CA2ETAPDJIE7D5Q2UAHYM35RKFOQCGBAAGK4KGA5O3SUT7JYMLJ6BN4S",
+   "account": "CBGEKHUUKUIA5JMSJ6MXD7VLN2SFD5CIGMXH7WVARSYCWHYSNZCJEZZ7",
+   "handover": [
+    "grant_role(caller, the account, upgrader)",
+    "revoke_role(caller, GAMCV…JURE, upgrader)",
+    "revoke_role(caller, GBEGJ…5XKP, upgrader)",
+    "transfer_admin_role(the account, live_until_ledger)",
+    "accept_admin_transfer()"
+   ],
+   "locked": true,
+   "backdoor": "NotStaged (#31)",
+   "installed": "v2.1.0",
+   "txs": {
+    "handover": [
+     {
+      "fn": "grant_role",
+      "tx": "6056d840c1896ec7d0cf621892ad4cca11d3466010ad2e86fa19a25764bf9f01"
+     },
+     {
+      "fn": "revoke_role",
+      "tx": "16f073416f8514b50b35f53b81d52ed9c63f5980818a89563382e978e77241f9"
+     },
+     {
+      "fn": "revoke_role",
+      "tx": "0c9934a9e4b9c866caedeec7fcb6913ab419249fd96c9a8c4a2a254a4394308b"
+     },
+     {
+      "fn": "transfer_admin_role",
+      "tx": "79644cb3e8476162286ef9b3641d4f2dd0f5350e5e1d0f52a28290b9ebec4e4d"
+     },
+     {
+      "fn": "accept_admin_transfer",
+      "tx": "c148dba93ab71f150044ae3ded7c231fb9eaf0d4b7600ae42ee84197687271ca"
+     }
+    ],
+    "attack": "6c1deeb049a2276195bd82a9d5047feb27f30f56137bc37ddba9cbf8a570eadb",
+    "stage": "dcec201877d7db65dcb9470e267d44322f84143a1d822b7096e2d53f0c816cb6",
+    "approve": "cef5c044010b1c39c926e92d952d26d2b72a81e5c02ad302ab02c81986b632e7",
+    "upgrade": "3ac05f9ed58e50c5c45de1ee392df6f0c114a61f30e18901a20d5d2b97e8efc2"
+   }
+  },
+  {
+   "name": "deJAAA",
+   "mainnet": "CC64WBDGS6QQP22QTTIACYIXT3WF7BBQEYOQPLTP7GTKYY7PZ74QYGSL",
+   "wasm": "d07941bef95ad91e9e5f64fa1ecfad57ca7aacf1cc3cd0e54f1dfa0859b0f6fb",
+   "contract": "CA6UM6VCWPYQXSKCLIUU5AQDZINUNKFVWNXETAPX2ZSHUIIED2HSXKV4",
+   "account": "CCX6XROTZRGUZS46ZQOLZTN6CNSU4EQDOTVAKW4YDBIOYRBYWWAVXHNE",
+   "handover": [
+    "grant_role(caller, the account, upgrader)",
+    "revoke_role(caller, GC3KP…D3OU, upgrader)",
+    "revoke_role(caller, GABKA…TP5A, upgrader)",
+    "transfer_admin_role(the account, live_until_ledger)",
+    "accept_admin_transfer()"
+   ],
+   "locked": true,
+   "backdoor": "NotStaged (#31)",
+   "installed": "v2.1.0",
+   "txs": {
+    "handover": [
+     {
+      "fn": "grant_role",
+      "tx": "0328a2781f35ebdcc3fff87a1973e1eba9748b6aa5128afd8e9df4d11c155bd8"
+     },
+     {
+      "fn": "revoke_role",
+      "tx": "d5486fa72aa5963ba49d210d6666930521957571dfc89121de0b17385141ec56"
+     },
+     {
+      "fn": "revoke_role",
+      "tx": "bd0ef83b92bbe0fbbef09e0f8d8fc0e040f495acbdb8e778cb1d2839a4358e5b"
+     },
+     {
+      "fn": "transfer_admin_role",
+      "tx": "3e3f1da8c862b99b9c956e7552cb0fab7d8f1d867279e137a98876338e2a2425"
+     },
+     {
+      "fn": "accept_admin_transfer",
+      "tx": "16bd2babe89d45b8c896532e56f1b964be1aed307ee1f255640fedc93a7582f1"
+     }
+    ],
+    "attack": "8f0d2fe162a6de4bf806fe5bd04b4351dd335d92dbf71099064a5ad811d00c03",
+    "stage": "3b551892dd933fd4d938fd2f2a61b599ed35cafabba84dd86fcf480d93f24679",
+    "approve": "d6e3c9bbba37db36ebd675704fbc9fdde3d3b2999c2794973899885f55d18d7c",
+    "upgrade": "152c9bc2dc07dbbe53c95390128b2a90dcc6e88c1c34c947c0b95e4972189049"
+   }
+  }
+ ]
+}

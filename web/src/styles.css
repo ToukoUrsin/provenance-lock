@@ -127,6 +127,16 @@ h2 { font-size: clamp(24px, 3.4vw, 32px); letter-spacing: -0.025em; margin: 0 0 
 
 .snippet { font-family: var(--mono); font-size: 14px; background: #1b1d1f; color: #e8e6df; padding: 18px 20px; border-radius: 12px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 
+.commands { position: relative; }
+.commands .snippet { padding-right: 92px; }
+.commands button { position: absolute; top: 12px; right: 12px; font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 8px; border: 1px solid #4a4d50; background: #2a2d30; color: #e8e6df; cursor: pointer; }
+.commands button:hover { background: #3a3d40; }
+.lockplan { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.lockplan h3 { font-size: 17px; margin: 0 0 4px; font-weight: 640; }
+.lockplan ol { margin: 0 0 14px; padding-left: 22px; display: grid; gap: 6px; }
+.lockplan li code { overflow-wrap: anywhere; }
+.lockplan li span { font-size: 14px; margin-left: 8px; }
+
 .log { list-style: none; padding: 0; margin: 0; font-size: 15px; }
 .log li { display: grid; grid-template-columns: 110px 1fr auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
 .log li span:nth-child(2) { color: var(--ink); }

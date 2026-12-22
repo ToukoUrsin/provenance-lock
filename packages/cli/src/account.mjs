@@ -20,6 +20,15 @@ import { submit, contractErrorCode, call, hashScVal, bundleScVal, ledgerEntriesR
 
 const sym = (/** @type {string} */ s) => xdr.ScVal.scvSymbol(s);
 
+/** The same from a simulation: the error event that this account's contract raised. */
+function simulatedErrorCode(/** @type {any} */ sim, /** @type {string} */ account) {
+  for (const e of JSON.parse(JSON.stringify(sim.events ?? []))) {
+    if (e.event?.contract_id !== account) continue;
+    for (const t of e.event.body?.v0?.topics ?? []) if (typeof t.error?.contract === 'number') return t.error.contract;
+  }
+  return null;
+}
+
 /** Sets the account's signature (its owner's ed25519 key over the auth payload) on entries that name it. */
 export async function signAsAccount(/** @type {any} */ net, /** @type {any[]} */ entries, /** @type {string} */ account, /** @type {any} */ ownerKp, /** @type {string=} */ desc) {
   const what = (/** @type {any} */ e) => { try { const inv = typeof e.rootInvocation === 'function' ? e.rootInvocation() : e.rootInvocation; const fn = typeof inv.function === 'function' ? inv.function() : inv.function; const f = typeof fn.contractFn === 'function' ? fn.contractFn() : fn.value(); const name = f.functionName().toString(); const to = Address.fromScAddress(f.contractAddress()).toString(); const sub = (typeof inv.subInvocations === 'function' ? inv.subInvocations() : []).length; return `${name} on ${to.slice(0, 5)}…${to.slice(-4)}${sub ? ` (+${sub} inner call)` : ''}`; } catch { return 'a contract call'; } };
@@ -51,10 +60,11 @@ const codeKey = (/** @type {string} */ hex) => xdr.LedgerKey.contractCode(new xd
 
 /**
  * Calls target.fn(args) with the account as the authorizing admin. If the account refuses, the
- * call is still submitted (fixed footprint) so the refusal is a failed transaction on-chain.
+ * call is still submitted (fixed footprint) so the refusal is a failed transaction on-chain;
+ * with `land: false` nothing is sent and the refusal is only returned.
  * @returns {Promise<any>}
  */
-export async function callAsAccount(/** @type {any} */ net, /** @type {any} */ feeKp, /** @type {any} */ ownerKp, /** @type {any} */ st, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args) {
+export async function callAsAccount(/** @type {any} */ net, /** @type {any} */ feeKp, /** @type {any} */ ownerKp, /** @type {any} */ st, /** @type {string} */ fn, /** @type {xdr.ScVal[]} */ args, { land = true } = {}) {
   const target = st.legacy.contract, account = st.legacy.account;
   const src = await net.server.getAccount(feeKp.publicKey());
   const op0 = Operation.invokeContractFunction({ contract: target, function: fn, args });
@@ -68,14 +78,19 @@ export async function callAsAccount(/** @type {any} */ net, /** @type {any} */ f
     const r = await submit(net, feeKp, op);
     return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status };
   }
-  const code = contractErrorCode(sim.error);
-  // Land the refusal: footprint = target (instance + code), account (instance + code + its Staged(target) key), nonce (rw).
+  const code = contractErrorCode(sim.error) ?? simulatedErrorCode(sim, account);
+  if (!land) return { ok: false, code, simError: String(sim.error).slice(0, 300) };
+  // Land the refusal: what the call itself touches (from the recording), plus what the account's own check reads.
   const nonce = nonceOf(auth.find((/** @type {any} */ e) => e.credentials?.type !== 'sorobanCredentialsSourceAccount') ?? auth[0]);
   const stagedKey = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(account).toScAddress(), key: xdr.ScVal.scvVec([sym('Staged'), new Address(target).toScVal()]), durability: xdr.ContractDataDurability.persistent }));
   const nonceKey = xdr.LedgerKey.contractData(new xdr.LedgerKeyContractData({ contract: new Address(account).toScAddress(), key: xdr.ScVal.scvLedgerKeyNonce(new xdr.ScNonceKey({ nonce })), durability: xdr.ContractDataDurability.temporary }));
+  const touched = /** @type {any} */ (rec).transactionData;
+  const id = (/** @type {xdr.LedgerKey} */ k) => k.toXDR('base64');
+  const write = new Map([...touched.getReadWrite(), nonceKey].map((k) => [id(k), k]));
+  const readOnly = new Map([...touched.getReadOnly(), instanceKey(target), codeKey(await currentCode(net, target)), instanceKey(account), codeKey(st.wasm.account), stagedKey].filter((k) => !write.has(id(k))).map((k) => [id(k), k]));
   const data = new SorobanDataBuilder()
-    .setFootprint([instanceKey(target), codeKey(await currentCode(net, target)), instanceKey(account), codeKey(st.wasm.account), stagedKey], [nonceKey])
-    .setResources(60_000_000, 60_000, 2_000).setResourceFee(20_000_000).build();
+    .setFootprint([...readOnly.values()], [...write.values()])
+    .setResources(60_000_000, 120_000, 4_000).setResourceFee(20_000_000).build();
   const r = await submit(net, feeKp, op, { sorobanData: data });
   return { ok: r.ok, tx: r.hash, explorer: r.explorer, status: r.status, code: code ?? (await accountErrorCode(net, r.hash)), simError: String(sim.error).slice(0, 300) };
 }

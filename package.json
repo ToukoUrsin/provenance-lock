@@ -11,6 +11,7 @@
   },
   "scripts": {
     "demo": "node scripts/demo.mjs",
+    "test": "node --test packages/cli/test/*.test.mjs",
     "fetch-bundles": "node scripts/fetch-bundles.mjs"
   }
 }
