@@ -6,7 +6,7 @@
  *
  *   node scripts/exposure.mjs C...            answers for any mainnet contract (add --testnet)
  *   node scripts/exposure.mjs                 the contracts named in the README; writes numbers.json (a minute)
- *   node scripts/exposure.mjs --census        also every contract active in the last 17,280 ledgers (about an hour)
+ *   node scripts/exposure.mjs --census        also every contract active in the last 17,280 ledgers (about 10 minutes)
  *
  * The census prints and stores counts only, not a list of single-signer contracts.
  */

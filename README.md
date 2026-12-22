@@ -53,7 +53,7 @@ Build the contracts and run every test (Rust with `wasm32v1-none`, Stellar CLI 3
 make test           # contract logic, 533 real attestations through the compiled verifier, 67,140 tampered copies
 make measure        # writes numbers.json, where every number here comes from
 node scripts/replay.mjs   # replays the 502 real builds as upgrades (testnet simulation, about 2 minutes)
-node scripts/exposure.mjs # who can replace the code of the mainnet contracts above (read-only, a minute; --census: about an hour)
+node scripts/exposure.mjs # who can replace the code of the mainnet contracts above (read-only, a minute; --census: about 10 minutes)
 ```
 
 ## What you can try on the site

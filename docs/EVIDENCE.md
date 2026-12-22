@@ -25,7 +25,7 @@ Every contract that emitted an event in the 17,280 ledgers up to 01:29 UTC on 22
 | No answer: the simulated upgrade was refused, or nobody can sign for its admin account | 52 |
 | All | 942 |
 
-What this does not show: who holds a key, or how. "One signer" is one key on the chain; behind it may be a split key or secure hardware. It shows the easiest way in that we found, so a contract may have others. An upgrade refused in simulation counts as no answer, not as safe or unsafe; Ondo's USDY admin contract (not among the 942) is one, with error #1086. We store counts only, not a list of the 101.
+What this does not show: who holds a key, or how. "One signer" is one key on the chain; behind it may be a split key or secure hardware. It shows the easiest way in that we found, so a contract may have others. An upgrade refused in simulation counts as no answer, not as safe or unsafe; Ondo's USDY admin contract (not among the 942) is one, with error #1086. We store counts only, not a list of the 101. The same count run again 44 minutes later on the moved window gave 100 of 948.
 
 ## Same stolen key, two vaults
 
